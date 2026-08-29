@@ -1,0 +1,19 @@
+# Minimal local deployment for the detection backend (Phase 2).
+# Streamlit and Ollama are intentionally NOT included yet - see README.
+#
+# Usage:
+#   docker compose up --build
+#   curl http://localhost:8000/health
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./ml/models:/app/models:ro
+    environment:
+      - MODEL_PATH=/app/models/network_ids_model.pkl
+      - LOG_LEVEL=INFO
+      - ENVIRONMENT=production

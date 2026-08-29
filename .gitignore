@@ -1,0 +1,26 @@
+# Dataset - large (CICIDS2017, ~850MB), not source, gitignored on purpose.
+# See README "How to run ML evaluation" for how to obtain it.
+data/
+
+# Trained model artifact - a build output of ml/training/train.py, not source.
+# results/ (metrics.json, confusion_matrix.png, classification_report.txt) IS
+# committed, since that's the evidence of what the model actually does.
+ml/models/*.pkl
+
+# Legacy artifact from the original prototype (superseded by ml/models/)
+network_ids_models.pkl
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Env / secrets
+.env
+astrid.db
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/

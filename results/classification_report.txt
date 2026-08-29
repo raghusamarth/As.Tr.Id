@@ -1,0 +1,45 @@
+=== End-to-end pipeline (IsolationForest -> RandomForest) ===
+                            precision    recall  f1-score   support
+
+                    BENIGN       0.90      0.92      0.91    414451
+                       Bot       0.00      0.02      0.01       390
+                      DDoS       0.77      0.45      0.57     25603
+             DoS GoldenEye       0.12      0.38      0.19      2056
+                  DoS Hulk       0.88      0.84      0.86     34569
+          DoS Slowhttptest       0.42      0.79      0.55      1046
+             DoS slowloris       0.19      0.57      0.28      1075
+               FTP-Patator       0.00      0.00      0.00      1186
+                Heartbleed       0.03      1.00      0.05         2
+              Infiltration       0.00      0.86      0.00         7
+                  PortScan       0.08      0.00      0.00     18139
+               SSH-Patator       0.00      0.00      0.00       644
+  Web Attack - Brute Force       0.03      0.05      0.03       294
+Web Attack - Sql Injection       0.00      0.00      0.00         4
+          Web Attack - XSS       0.00      0.01      0.00       130
+
+                  accuracy                           0.85    499596
+                 macro avg       0.23      0.39      0.23    499596
+              weighted avg       0.85      0.85      0.85    499596
+
+
+=== RandomForest on true-attack rows only ===
+                            precision    recall  f1-score   support
+
+                       Bot       1.00      1.00      1.00       390
+                      DDoS       1.00      1.00      1.00     25603
+             DoS GoldenEye       1.00      1.00      1.00      2056
+                  DoS Hulk       1.00      1.00      1.00     34569
+          DoS Slowhttptest       0.99      0.99      0.99      1046
+             DoS slowloris       0.99      0.99      0.99      1075
+               FTP-Patator       1.00      1.00      1.00      1186
+                Heartbleed       1.00      1.00      1.00         2
+              Infiltration       1.00      0.86      0.92         7
+                  PortScan       1.00      1.00      1.00     18139
+               SSH-Patator       1.00      1.00      1.00       644
+  Web Attack - Brute Force       0.73      0.78      0.75       294
+Web Attack - Sql Injection       0.75      0.75      0.75         4
+          Web Attack - XSS       0.40      0.34      0.37       130
+
+                  accuracy                           1.00     85145
+                 macro avg       0.92      0.91      0.91     85145
+              weighted avg       1.00      1.00      1.00     85145
