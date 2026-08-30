@@ -117,40 +117,65 @@ class Detector:
         This is the core two-stage decision: IsolationForest gates, RandomForest
         classifies only when the gate fires. The LLM is never involved here -
         this function is the actual detection decision.
+
+        For more than one row, use predict_batch_transformed instead - this
+        method makes one model call per invocation, which is fine for a
+        single live flow but far too slow in a loop (see predict_batch_transformed).
         """
-        iso_pred = self.iso_forest.predict(x_row)[0]  # 1 = normal, -1 = anomaly
-        anomaly_score = float(self.iso_forest.decision_function(x_row)[0])
-        is_anomaly = bool(iso_pred == -1)
+        return self.predict_batch_transformed(x_row)[0]
 
-        attack_type = self.benign_label
-        confidence = None
-        if is_anomaly:
+    def predict_batch_transformed(self, X: np.ndarray) -> list[DetectionResult]:
+        """
+        Predict on an already-preprocessed (scaled) batch, shape (n_rows, n_features).
+
+        This is the same two-stage decision as predict_transformed, but makes
+        exactly two model calls total (one IsolationForest batch call, one
+        RandomForest batch call restricted to the rows the gate flagged)
+        instead of one pair of calls per row. Calling predict_transformed in
+        a Python loop over thousands of rows is dramatically slower than this
+        - each sklearn call re-pays fixed per-call/parallelism overhead, which
+        dominates once you're calling it hundreds of times.
+        """
+        n = X.shape[0]
+        iso_pred = self.iso_forest.predict(X)  # 1 = normal, -1 = anomaly, shape (n,)
+        anomaly_scores = self.iso_forest.decision_function(X)  # shape (n,)
+        is_anomaly = iso_pred == -1
+
+        attack_types = np.full(n, self.benign_label, dtype=object)
+        confidences: list[float | None] = [None] * n
+
+        anomaly_idx = np.where(is_anomaly)[0]
+        if len(anomaly_idx) > 0:
+            X_anom = X[anomaly_idx]
             if hasattr(self.rf_clf, "predict_proba"):
-                probs = self.rf_clf.predict_proba(x_row)[0]
-                best_idx = int(np.argmax(probs))
-                attack_type = str(self.rf_clf.classes_[best_idx])
-                confidence = float(probs[best_idx])
+                probs = self.rf_clf.predict_proba(X_anom)
+                best_idx = np.argmax(probs, axis=1)
+                for j, row_i in enumerate(anomaly_idx):
+                    attack_types[row_i] = str(self.rf_clf.classes_[best_idx[j]])
+                    confidences[row_i] = float(probs[j, best_idx[j]])
             else:
-                attack_type = str(self.rf_clf.predict(x_row)[0])
-                confidence = None
+                preds = self.rf_clf.predict(X_anom)
+                for j, row_i in enumerate(anomaly_idx):
+                    attack_types[row_i] = str(preds[j])
 
-        return DetectionResult(
-            is_anomaly=is_anomaly,
-            attack_type=attack_type,
-            confidence=confidence,
-            anomaly_score=anomaly_score,
-        )
+        return [
+            DetectionResult(
+                is_anomaly=bool(is_anomaly[i]),
+                attack_type=str(attack_types[i]),
+                confidence=confidences[i],
+                anomaly_score=float(anomaly_scores[i]),
+            )
+            for i in range(n)
+        ]
 
     def predict(self, flow: dict) -> DetectionResult:
         """Predict on a single flow given as a dict of {feature_name: value}."""
         df = pd.DataFrame([flow])
         X = self.preprocess(df)
-        return self.predict_transformed(X[0:1])
+        return self.predict_batch_transformed(X)[0]
 
     def predict_df(self, df: pd.DataFrame) -> list[DetectionResult]:
-        """Predict on every row of a DataFrame (e.g. an uploaded CICIDS CSV)."""
+        """Predict on every row of a DataFrame (e.g. an uploaded CICIDS CSV),
+        batched into a small number of model calls rather than one per row."""
         X = self.preprocess(df)
-        results = []
-        for i in range(X.shape[0]):
-            results.append(self.predict_transformed(X[i:i + 1]))
-        return results
+        return self.predict_batch_transformed(X)

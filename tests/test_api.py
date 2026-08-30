@@ -2,6 +2,8 @@
 fast and don't depend on the real trained artifact being present on disk -
 that keeps `pytest` green even before `python -m ml.training.train` has run.
 """
+import io
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -114,3 +116,96 @@ def test_model_info(client_with_model):
     body = resp.json()
     assert body["n_features"] == len(FEATURE_COLUMNS)
     assert set(body["attack_classes"]) == {"DDoS", "PortScan"}
+
+
+def _csv_bytes(rows: list[dict]) -> bytes:
+    import pandas as pd
+    buf = io.StringIO()
+    pd.DataFrame(rows).to_csv(buf, index=False)
+    return buf.getvalue().encode()
+
+
+def test_scan_returns_one_result_per_row_and_a_summary(client_with_model):
+    rows = [{c: 0.0 for c in FEATURE_COLUMNS} for _ in range(3)] + \
+           [{c: 8.0 for c in FEATURE_COLUMNS} for _ in range(2)]
+    csv_bytes = _csv_bytes(rows)
+    resp = client_with_model.post(
+        "/api/v1/scan?max_rows=10",
+        files={"file": ("sample.csv", csv_bytes, "text/csv")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["rows"]) == 5
+    assert body["summary"]["total_events"] == 5
+    assert body["summary"]["anomaly_count"] >= 1
+    assert body["truncated"] is False
+
+
+def test_scan_truncates_when_over_max_rows(client_with_model):
+    rows = [{c: 0.0 for c in FEATURE_COLUMNS} for _ in range(10)]
+    csv_bytes = _csv_bytes(rows)
+    resp = client_with_model.post(
+        "/api/v1/scan?max_rows=4",
+        files={"file": ("sample.csv", csv_bytes, "text/csv")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["rows"]) == 4
+    assert body["truncated"] is True
+
+
+def test_scan_rejects_non_csv_upload(client_with_model):
+    resp = client_with_model.post(
+        "/api/v1/scan",
+        files={"file": ("sample.txt", b"not a csv", "text/plain")},
+    )
+    assert resp.status_code == 400
+
+
+def test_scan_returns_503_when_model_not_loaded(client_without_model):
+    csv_bytes = _csv_bytes([{c: 0.0 for c in FEATURE_COLUMNS}])
+    resp = client_without_model.post(
+        "/api/v1/scan",
+        files={"file": ("sample.csv", csv_bytes, "text/csv")},
+    )
+    assert resp.status_code == 503
+
+
+def test_model_metrics_404s_when_results_missing(client_with_model, tmp_path, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "no_such_dir")
+    resp = client_with_model.get("/api/v1/model/metrics")
+    assert resp.status_code == 404
+
+
+def test_model_metrics_reads_real_metrics_json(client_with_model, tmp_path, monkeypatch):
+    import json
+    import config
+    metrics = {
+        "n_test_rows": 100,
+        "end_to_end": {"accuracy": 0.9, "macro_avg": {"f1-score": 0.5}, "weighted_avg": {"f1-score": 0.85}},
+        "isolation_forest_binary_detection": {"precision": 0.6, "recall": 0.5, "f1": 0.55},
+        "random_forest_on_true_attacks_only": {"accuracy": 0.99, "macro avg": {"f1-score": 0.9}},
+    }
+    (tmp_path / "metrics.json").write_text(json.dumps(metrics))
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path)
+    resp = client_with_model.get("/api/v1/model/metrics")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["end_to_end_accuracy"] == 0.9
+    assert body["isolation_forest_binary_f1"] == 0.55
+    assert body["random_forest_macro_f1"] == 0.9
+
+
+def test_soc_summary_reports_llm_unavailable_gracefully(client_with_model, monkeypatch):
+    # No Ollama instance is running in the test environment - the endpoint
+    # must degrade gracefully (never raise) and say so explicitly.
+    summary = {
+        "total_events": 10, "anomaly_count": 2, "anomaly_rate": 0.2,
+        "attack_counts": {"DDoS": 2}, "severity_counts": {"Critical": 2},
+    }
+    resp = client_with_model.post("/api/v1/soc-summary", json={"summary": summary})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["llm_available"] is False
+    assert "LLM unavailable" in body["report"]

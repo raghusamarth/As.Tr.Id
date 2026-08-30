@@ -56,3 +56,53 @@ class ModelInfoResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
+
+
+class ScanRowResult(BaseModel):
+    index: int
+    is_anomaly: bool
+    attack_type: str
+    severity: str
+    confidence: float | None
+    anomaly_score: float
+
+
+class ScanSummary(BaseModel):
+    total_events: int
+    anomaly_count: int
+    anomaly_rate: float
+    attack_counts: dict[str, int]
+    severity_counts: dict[str, int]
+
+
+class ScanResponse(BaseModel):
+    rows: list[ScanRowResult]
+    summary: ScanSummary
+    truncated: bool = Field(
+        default=False,
+        description="True if the uploaded file had more rows than max_rows and was trimmed.",
+    )
+
+
+class SocSummaryRequest(BaseModel):
+    summary: ScanSummary
+
+
+class SocSummaryResponse(BaseModel):
+    report: str
+    llm_available: bool
+
+
+class MetricsResponse(BaseModel):
+    """Real evaluation numbers from results/metrics.json, read as-is - never
+    recomputed or embellished here. 404s (via /api/v1/model/metrics) if the
+    file doesn't exist rather than returning fabricated numbers."""
+    end_to_end_accuracy: float | None = None
+    end_to_end_macro_f1: float | None = None
+    end_to_end_weighted_f1: float | None = None
+    isolation_forest_binary_f1: float | None = None
+    isolation_forest_binary_precision: float | None = None
+    isolation_forest_binary_recall: float | None = None
+    random_forest_macro_f1: float | None = None
+    random_forest_accuracy: float | None = None
+    n_test_rows: int | None = None

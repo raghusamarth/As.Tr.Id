@@ -1,9 +1,8 @@
-# Pinned to what actually installs and runs on Python 3.10 (this machine).
-# The scikit-learn 1.8.x line requires Python >=3.11, which is exactly the
-# kind of environment/version mismatch this project's own README calls out
-# as a real bug it fixed - so these pins are deliberately for THIS Python
-# version, not copy-pasted from a different machine. Check `python3
-# --version` before reusing these; on 3.11+ scikit-learn==1.8.0 is fine too.
+# Pinned to versions verified to install and pass the full test suite on
+# both Python 3.10 (the dev machine this project is built on) and 3.11 (CI).
+# scikit-learn 1.8.x requires Python >=3.11, which is why this stays on
+# 1.7.2 rather than the newest release - see .github/workflows/ci.yml for
+# the versions this is actually tested against.
 
 # ML / data
 scikit-learn==1.7.2
@@ -11,16 +10,15 @@ pandas==2.3.3
 numpy==2.2.6
 matplotlib==3.10.9
 
-# Dashboard (Phase 1 UI - stays as a thin client, see streamlit_app.py)
-streamlit==1.62.0
-
-# Backend (Phase 2)
+# Backend + frontend (FastAPI serves both the API and the static SPA in
+# frontend/; the old Streamlit UI was removed, see README "UI history")
 fastapi==0.141.1
 uvicorn[standard]==0.52.4
 pydantic==2.13.5
+python-multipart>=0.0.9
 python-dotenv>=1.0
 
-# LLM integration
+# LLM integration (AI SOC assistant - analyst-assistance only)
 requests>=2.32
 
 # Testing

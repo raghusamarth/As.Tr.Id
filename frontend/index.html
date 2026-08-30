@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>As.Tr.Id — Network Threat Detection</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">AS.TR.ID</span>
+        <span class="brand-sub">Autonomous Threat &amp; Intrusion Detection</span>
+      </div>
+      <div class="status-pill" id="statusPill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Checking backend…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Stat cards -->
+    <section class="cards" id="statCards">
+      <div class="card">
+        <div class="card-label">Model status</div>
+        <div class="card-value" id="cardModelStatus">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Feature columns</div>
+        <div class="card-value" id="cardFeatures">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Attack classes</div>
+        <div class="card-value" id="cardClasses">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">End-to-end accuracy</div>
+        <div class="card-value" id="cardAccuracy">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Anomaly-gate F1</div>
+        <div class="card-value" id="cardGateF1">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Classifier macro-F1</div>
+        <div class="card-value" id="cardClfF1">—</div>
+      </div>
+    </section>
+
+    <div class="grid">
+      <!-- Single flow test -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Test a single flow</h2>
+          <p>Send one flow's feature values straight to <code>/api/v1/detect</code>.</p>
+        </div>
+        <div class="panel-body">
+          <div class="sample-buttons">
+            <button class="btn-ghost" data-sample="benign">Load benign-like sample</button>
+            <button class="btn-ghost" data-sample="attack">Load attack-like sample</button>
+          </div>
+          <textarea id="flowInput" class="code-input" spellcheck="false"></textarea>
+          <button id="runDetect" class="btn-primary">Run detection</button>
+          <div id="detectResult" class="result-box" hidden></div>
+        </div>
+      </section>
+
+      <!-- CSV scan -->
+      <section class="panel panel-wide">
+        <div class="panel-head">
+          <h2>Scan a CICIDS CSV</h2>
+          <p>Upload one of the CICIDS2017 day-files (or any subset with the same columns). Processed server-side, then replayed here as a live feed.</p>
+        </div>
+        <div class="panel-body">
+          <form id="scanForm" class="scan-form">
+            <input type="file" id="csvFile" accept=".csv" required />
+            <label class="rows-label">
+              Max rows
+              <input type="number" id="maxRows" value="500" min="1" max="5000" />
+            </label>
+            <button type="submit" id="runScan" class="btn-primary">Start scan</button>
+          </form>
+
+          <div id="scanProgress" class="scan-progress" hidden>
+            <div class="kpis">
+              <div class="kpi"><span class="kpi-value" id="kpiTotal">0</span><span class="kpi-label">Events</span></div>
+              <div class="kpi"><span class="kpi-value" id="kpiAnomalies">0</span><span class="kpi-label">Anomalies</span></div>
+              <div class="kpi"><span class="kpi-value" id="kpiRate">0%</span><span class="kpi-label">Anomaly rate</span></div>
+            </div>
+
+            <div class="bars-row">
+              <div class="bars-col">
+                <h3>Attack types</h3>
+                <div id="attackBars" class="bars"></div>
+              </div>
+              <div class="bars-col">
+                <h3>Severity</h3>
+                <div id="severityBars" class="bars"></div>
+              </div>
+            </div>
+
+            <h3>Live event feed</h3>
+            <div class="table-wrap">
+              <table class="event-table">
+                <thead>
+                  <tr><th>#</th><th>Result</th><th>Attack type</th><th>Severity</th><th>Confidence</th><th>Anomaly score</th></tr>
+                </thead>
+                <tbody id="eventTableBody"></tbody>
+              </table>
+            </div>
+
+            <div class="soc-row">
+              <button id="askSoc" class="btn-secondary" disabled>Ask AI SOC Assistant</button>
+              <span id="socHint" class="soc-hint">Finish a scan to enable this. Uses a local Ollama model for analyst-style commentary only — it never changes the detection result above.</span>
+            </div>
+            <div id="socReport" class="soc-report" hidden></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="page-footer">
+      <p>
+        Two-stage pipeline: IsolationForest anomaly gate → RandomForest attack classifier, trained on CICIDS2017.
+        The anomaly gate's real recall is the known bottleneck (see the F1 figure above and the project README) — this dashboard shows the model's actual behavior, not an idealized one.
+      </p>
+    </footer>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

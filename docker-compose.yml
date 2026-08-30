@@ -1,9 +1,11 @@
-# Minimal local deployment for the detection backend (Phase 2).
-# Streamlit and Ollama are intentionally NOT included yet - see README.
+# Local deployment for the detection backend + static frontend (Phase 2/3).
+# Ollama is intentionally NOT included - see README "Running with Docker".
 #
 # Usage:
+#   python -m ml.training.train   # produces ml/models/network_ids_model.pkl first
 #   docker compose up --build
 #   curl http://localhost:8000/health
+#   open http://localhost:8000/  (the dashboard)
 services:
   api:
     build:
@@ -17,3 +19,9 @@ services:
       - MODEL_PATH=/app/models/network_ids_model.pkl
       - LOG_LEVEL=INFO
       - ENVIRONMENT=production
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

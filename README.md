@@ -1,15 +1,17 @@
 # As.Tr.Id — Autonomous Network Threat Detection
 
+[![CI](https://github.com/raghusamarth/As.Tr.Id/actions/workflows/ci.yml/badge.svg)](https://github.com/raghusamarth/As.Tr.Id/actions/workflows/ci.yml)
+
 A two-stage network intrusion detection pipeline (IsolationForest anomaly gate
 -> RandomForest attack classifier) trained on CICIDS2017, served through a
-FastAPI backend and a Streamlit SOC-style dashboard, with an optional local
-LLM (Ollama) as an analyst-assistance layer.
+single FastAPI app that exposes both the detection API and a static SOC-style
+dashboard, with an optional local LLM (Ollama) as an analyst-assistance layer.
 
 This README reflects the actual current state of the repository after a
-Phase 1 (ML cleanup + retraining) and Phase 2 (backend) rebuild. It does not
-describe planned features as if they exist — see **Known limitations** and
-**Recommended next phases** at the bottom for what's deliberately not built
-yet.
+Phase 1 (ML cleanup + retraining), Phase 2 (backend), and Phase 3 (dashboard,
+CI, containerization) rebuild. It does not describe planned features as if
+they exist — see **Known limitations** and **Recommended next phases** at the
+bottom for what's deliberately not built yet.
 
 ## What this is
 
@@ -24,7 +26,7 @@ hard-coded, machine-specific paths with environment configuration.
 ## Architecture
 
 ```
-                    CICIDS CSV upload
+                    CICIDS CSV / single flow
                            |
                            v
                   ml/preprocessing
@@ -43,19 +45,25 @@ hard-coded, machine-specific paths with environment configuration.
                  structured DetectionResult
                 {is_anomaly, attack_type,
                  confidence, anomaly_score}
-                    /                \
-                   v                  v
-          backend/ (FastAPI)   streamlit_app.py (UI)
-                   |
-                   v
-        AI SOC Copilot (Ollama, local)
-        explains/summarizes only —
-        never makes the detection decision
+                           |
+                           v
+                  backend/ (FastAPI)
+              /health  /api/v1/detect
+              /api/v1/scan  /api/v1/model/*
+                           |
+              ┌────────────┴────────────┐
+              v                          v
+      frontend/ (static SPA,      AI SOC Assistant
+      served at "/" by the        (Ollama, local) -
+      same FastAPI app)           explains/summarizes
+                                   only, never makes
+                                   the detection decision
 ```
 
-`ml/inference/detector.py` is the single prediction interface used by
-*both* the Streamlit dashboard and the FastAPI backend — there is no
-duplicated model-calling code anywhere else in the repo.
+`ml/inference/detector.py` is the single prediction interface used by the
+FastAPI backend and every test — there is no duplicated model-calling code
+anywhere else in the repo. The frontend never talks to the model directly;
+it only calls the API, same as any external client would.
 
 ## Detection pipeline, in detail
 
@@ -131,13 +139,43 @@ first place, so RandomForest never gets a chance to classify them. This is a
 known, explainable characteristic of unsupervised anomaly detection on
 CICIDS2017 (several attack types, especially slow/stealthy scans, have flow
 statistics close to benign traffic) — not a bug, and not something the
-project claims to have solved. See "Recommended next phases."
+project claims to have solved. See "Recommended next phases." These are the
+same numbers `/api/v1/model/metrics` (and the dashboard's stat cards) serve
+at runtime, read straight from `results/metrics.json` — nothing is
+hard-coded into the UI.
 
-## How to start the API
+## How to run it
 
 ```bash
 uvicorn backend.main:app --reload --port 8000
 ```
+
+Then open `http://localhost:8000/` — that's the dashboard (`frontend/`),
+served by the same FastAPI process as the API. There's no separate frontend
+server or build step; `frontend/` is plain HTML/CSS/JS with zero external
+dependencies, mounted via `StaticFiles` in `backend/main.py`.
+
+## The dashboard
+
+Three panels, all backed by the real API (nothing in the dashboard talks to
+the model directly):
+
+- **Stat cards** — model status, feature count, attack-class count, and the
+  real evaluation numbers above, fetched from `/health`, `/api/v1/model/info`,
+  and `/api/v1/model/metrics` on page load.
+- **Single flow test** — paste or edit a flow's feature values and send it to
+  `/api/v1/detect`. Seeded with two real rows pulled from the CICIDS2017
+  dataset (one BENIGN, one DDoS the model correctly flags), not synthetic data.
+- **CSV scan** — upload a CICIDS-format CSV (or a subset of one) and it's
+  batch-detected server-side via `/api/v1/scan`, then replayed in the browser
+  as a live event feed with running counters and attack/severity breakdowns.
+  This is a presentation choice, not a claim of live network capture: the
+  detection itself already happened in one batched API call before the
+  animation starts (see "Known limitations").
+- **AI SOC Assistant** — after a scan, optionally asks a local Ollama model
+  to write a short analyst-style report on the summary via
+  `/api/v1/soc-summary`. Purely explanatory; if Ollama isn't running, the
+  panel shows that plainly instead of failing.
 
 ## API examples
 
@@ -146,6 +184,7 @@ curl http://localhost:8000/health
 # {"status":"ok","model_loaded":true}
 
 curl http://localhost:8000/api/v1/model/info
+curl http://localhost:8000/api/v1/model/metrics
 
 curl -X POST http://localhost:8000/api/v1/detect \
   -H "Content-Type: application/json" \
@@ -155,10 +194,39 @@ curl -X POST http://localhost:8000/api/v1/detect \
 curl -X POST http://localhost:8000/api/v1/detect/batch \
   -H "Content-Type: application/json" \
   -d '{"flows": [{"...":"..."}, {"...":"..."}]}'
+
+curl -X POST http://localhost:8000/api/v1/scan?max_rows=500 \
+  -F "file=@data/Monday-WorkingHours.pcap_ISCX.csv"
+# {"rows":[...], "summary":{"total_events":500,"anomaly_count":..., ...}, "truncated":false}
 ```
 
 Unknown/missing feature keys are handled gracefully (filled with 0, logged
-as a warning) rather than erroring — see `Detector.preprocess`.
+as a warning) rather than erroring — see `Detector.preprocess`. `/api/v1/scan`
+is capped at 5000 rows per request server-side (`MAX_SCAN_ROWS` in
+`backend/service.py`) regardless of what a caller asks for, so a large upload
+can't turn into a multi-minute request. Detection itself is batched into a
+small, fixed number of model calls per request rather than one call per row —
+looping `predict()` per row is noticeably slower once you're calling it
+hundreds of times (see `Detector.predict_batch_transformed`).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` has two jobs, both running on every push and PR
+to `main`:
+
+1. **test** - the full pytest suite on Python 3.10 and 3.11, using the
+   synthetic in-memory model (see "Tests") - no dataset or trained artifact
+   needed.
+2. **docker-build** - builds the backend image (`docker build -f
+   backend/Dockerfile .`) to catch COPY-path or dependency breakage.
+
+**Disclosure:** neither sandbox this project was developed in (the cloud
+build environment, or the local device workspace used for native retraining)
+has a usable Docker daemon, so the image has been built and reviewed
+carefully but not run end-to-end locally. The CI `docker-build` job above is
+the actual first real build verification, on GitHub's runners - check the
+badge at the top of this file, or build it yourself with `docker compose up
+--build` on a machine with Docker installed, before relying on it.
 
 ## Running with Docker
 
@@ -166,19 +234,16 @@ as a warning) rather than erroring — see `Detector.preprocess`.
 python -m ml.training.train   # produces ml/models/network_ids_model.pkl first
 docker compose up --build
 curl http://localhost:8000/health
+open http://localhost:8000/   # the dashboard
 ```
 
-The compose file runs the **backend only**. Streamlit and Ollama are not
-containerized in this phase — Ollama in particular is kept as an external
-local dependency (see `.env.example`'s `OLLAMA_HOST`), since containerizing
-a local LLM runtime is out of scope for this iteration.
-
-**Disclosure:** the Dockerfile/compose file were written and manually
-reviewed, but could not be build-tested in this environment — no Docker
-daemon is available in this sandbox (`dockerd` requires privileges this
-container doesn't have). Please build-test on your own machine before
-relying on it; if `docker compose up` doesn't work first try, the most
-likely culprit is a COPY path mismatch, which is easy to fix.
+The container runs the backend **and** serves the dashboard (`frontend/` is
+copied into the image and mounted by `backend/main.py`). Ollama is not
+containerized — it's kept as an external local dependency (see
+`.env.example`'s `OLLAMA_HOST`), since containerizing a local LLM runtime is
+out of scope for this iteration. The image reads `$PORT` at runtime (falling
+back to 8000) for compatibility with PaaS hosts that assign the port
+dynamically, and ships a `HEALTHCHECK` hitting `/health`.
 
 ## Tests
 
@@ -186,26 +251,42 @@ likely culprit is a COPY path mismatch, which is easy to fix.
 pytest tests/ -v
 ```
 
-22 tests, all passing: preprocessing (whitespace stripping, inf/NaN
+29 tests, all passing: preprocessing (whitespace stripping, inf/NaN
 handling, label normalization, dedup), the `Detector` interface (model
-loading, single/batch prediction, missing-column handling) using a small
-synthetic model so tests run in seconds, and the FastAPI endpoints (health,
-detect, batch detect, model info, invalid input, model-not-loaded).
+loading, single/batch prediction, missing-column handling, batched
+multi-row inference) using a small synthetic model so tests run in seconds,
+and the FastAPI endpoints (health, detect, batch detect, scan, model info,
+model metrics, SOC summary, invalid input, model-not-loaded).
+
+## UI history
+
+The original prototype and the Phase 2 rebuild both used a Streamlit
+dashboard (`streamlit_app.py`). Phase 3 replaced it with the static
+`frontend/` SPA described above, served directly by FastAPI: one process
+instead of two, no Streamlit-specific state-management workarounds, and a
+UI that talks to the exact same API any other client would. The two-stage
+detection logic (`ml/inference/detector.py`) didn't change — only how
+results are displayed did.
 
 ## Known limitations
 
 - IsolationForest's binary detection recall (~0.50) is the main weak point;
   see the results table above for the honest breakdown.
 - This CICIDS2017 export doesn't include Source/Destination IP or Timestamp
-  columns, so the dashboard's "top attacking IPs" panel will show "Unknown"
-  — that's a dataset limitation carried over from the original prototype,
-  not something this iteration could fix without different source data.
+  columns, so the dashboard has no "top attacking IPs" view — that's a
+  dataset limitation, not something this iteration could fix without
+  different source data.
+- The dashboard's CSV scan is a batch computation replayed as an animation,
+  not a live network capture — see "The dashboard" above. There is no live
+  traffic ingestion in this project.
 - No authentication, RBAC, incident correlation, or MITRE ATT&CK mapping —
   explicitly out of scope for this phase (see below).
-- Docker setup is unverified in this environment (see disclosure above).
 - The AI SOC assistant depends on a local Ollama instance; if unreachable,
   `ask_ollama` returns an explicit `[LLM unavailable: ...]` string instead
   of failing the whole request.
+- Docker build verification happens in CI (see "Continuous integration"),
+  not locally - neither development sandbox for this project had a usable
+  Docker daemon.
 
 ## Recommended next phases
 
@@ -214,10 +295,11 @@ detect, batch detect, model info, invalid input, model-not-loaded).
    pre-filter as an ensemble alternative, or per-attack-type anomaly
    thresholds — PortScan/Patator-style attacks are the specific classes
    losing the most recall right now (see `results/metrics.json`).
-2. **Incident correlation + a real SOC-style frontend**, replacing the
-   Streamlit prototype, once the detection numbers above are worth
-   presenting live.
+2. **Persist scan/detection history** to the database already configured in
+   `config.DATABASE_URL` but not yet used, so past scans survive a restart
+   instead of living only in the browser tab that ran them.
+3. **MITRE ATT&CK technique mapping** for the 14 attack classes, surfaced in
+   `/api/v1/detect` responses — a static lookup table, not a new model.
 
-Anything beyond that (MITRE mapping, auth, live packet capture, public
-deployment) was explicitly deferred per the original project brief and
-should only be tackled after phase 1 above.
+Anything beyond that (auth, live packet capture) was explicitly deferred per
+the original project brief and should only be tackled after the above.

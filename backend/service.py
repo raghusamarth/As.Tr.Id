@@ -9,10 +9,18 @@ CLI or a queue worker later without any API-specific code leaking in.
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
+
+import pandas as pd
 
 from ml.inference.detector import Detector, DetectionResult
 
 logger = logging.getLogger(__name__)
+
+# Hard cap on rows processed per /api/v1/scan call, independent of whatever
+# max_rows the client asks for. Protects a small/free-tier deployment from a
+# huge upload turning into a multi-minute request.
+MAX_SCAN_ROWS = 5000
 
 ATTACK_SEVERITY = {
     "DDoS": "Critical",
@@ -57,3 +65,51 @@ class DetectionService:
 
     def model_info(self) -> dict:
         return self.detector.model_info()
+
+    def scan_dataframe(self, df: pd.DataFrame, max_rows: int | None = None) -> dict:
+        """Run detection over every row of an uploaded CICIDS-format CSV.
+
+        This is a batch equivalent of the old Streamlit "radar scan" loop:
+        same Detector.predict_transformed call per row, same severity
+        mapping, same summary shape (attack_counts, severity_counts,
+        anomaly_count) - just computed server-side in one request instead of
+        row-by-row with a UI sleep() between each one. The frontend is free
+        to animate revealing the returned rows for the same live-feed feel.
+        """
+        df = df.copy()
+        df.columns = [str(c).strip() for c in df.columns]
+
+        truncated = False
+        limit = MAX_SCAN_ROWS if max_rows is None else min(max_rows, MAX_SCAN_ROWS)
+        if limit is not None and len(df) > limit:
+            df = df.iloc[:limit]
+            truncated = True
+
+        results = self.detector.predict_df(df)
+
+        rows = []
+        attack_counts: dict[str, int] = defaultdict(int)
+        severity_counts: dict[str, int] = defaultdict(int)
+        anomaly_count = 0
+
+        for i, result in enumerate(results):
+            severity = self._severity_for(result)
+            if result.is_anomaly:
+                anomaly_count += 1
+                attack_counts[result.attack_type] += 1
+                severity_counts[severity] += 1
+            rows.append({
+                "index": i,
+                **result.to_dict(),
+                "severity": severity,
+            })
+
+        total = len(results)
+        summary = {
+            "total_events": total,
+            "anomaly_count": anomaly_count,
+            "anomaly_rate": (anomaly_count / total) if total else 0.0,
+            "attack_counts": dict(attack_counts),
+            "severity_counts": dict(severity_counts),
+        }
+        return {"rows": rows, "summary": summary, "truncated": truncated}
