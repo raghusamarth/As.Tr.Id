@@ -157,8 +157,10 @@ dependencies, mounted via `StaticFiles` in `backend/main.py`.
 
 ## The dashboard
 
-Three panels, all backed by the real API (nothing in the dashboard talks to
-the model directly):
+Light theme by default (toggle in the top-right remembers your choice via
+`localStorage`, no build step or extra dependency involved). Four panels,
+all backed by the real API - nothing in the dashboard talks to the model
+directly:
 
 - **Stat cards** — model status, feature count, attack-class count, and the
   real evaluation numbers above, fetched from `/health`, `/api/v1/model/info`,
@@ -168,14 +170,20 @@ the model directly):
   dataset (one BENIGN, one DDoS the model correctly flags), not synthetic data.
 - **CSV scan** — upload a CICIDS-format CSV (or a subset of one) and it's
   batch-detected server-side via `/api/v1/scan`, then replayed in the browser
-  as a live event feed with running counters and attack/severity breakdowns.
-  This is a presentation choice, not a claim of live network capture: the
-  detection itself already happened in one batched API call before the
-  animation starts (see "Known limitations").
-- **AI SOC Assistant** — after a scan, optionally asks a local Ollama model
-  to write a short analyst-style report on the summary via
-  `/api/v1/soc-summary`. Purely explanatory; if Ollama isn't running, the
-  panel shows that plainly instead of failing.
+  as a live event feed with running counters, attack/severity breakdowns, and
+  a **Flagged incidents** panel surfacing the highest-severity individual
+  detections (highest severity, then confidence, top 8) separately from the
+  full feed. This is a presentation choice, not a claim of live network
+  capture: the detection itself already happened in one batched API call
+  before the animation starts (see "Known limitations").
+- **AI incident report** — after a scan, optionally asks a local Ollama
+  model to write a structured incident report via `/api/v1/soc-summary`:
+  executive summary (with an auto-detected risk badge), key findings that
+  reference the actual flagged incidents above by attack type and severity
+  (not just the aggregate counts), recommended actions, and suggested IDS
+  tuning. Purely explanatory and never given raw flow features - if Ollama
+  isn't running, the panel says so plainly instead of failing or inventing
+  a report.
 
 ## API examples
 
@@ -251,12 +259,15 @@ dynamically, and ships a `HEALTHCHECK` hitting `/health`.
 pytest tests/ -v
 ```
 
-29 tests, all passing: preprocessing (whitespace stripping, inf/NaN
+34 tests, all passing: preprocessing (whitespace stripping, inf/NaN
 handling, label normalization, dedup), the `Detector` interface (model
 loading, single/batch prediction, missing-column handling, batched
 multi-row inference) using a small synthetic model so tests run in seconds,
+the AI incident-report prompt builder (summary formatting, incident
+references, required section structure - pure functions, no LLM needed),
 and the FastAPI endpoints (health, detect, batch detect, scan, model info,
-model metrics, SOC summary, invalid input, model-not-loaded).
+model metrics, SOC summary incl. flagged incidents, invalid input,
+model-not-loaded).
 
 ## UI history
 

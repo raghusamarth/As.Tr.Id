@@ -84,8 +84,24 @@ class ScanResponse(BaseModel):
     )
 
 
+class FlaggedIncident(BaseModel):
+    """One specific detection worth calling out by name in an incident report
+    - not just a count. Sent to /api/v1/soc-summary alongside the aggregate
+    summary so the generated report can reference actual events instead of
+    only totals."""
+    index: int
+    attack_type: str
+    severity: str
+    confidence: float | None
+    anomaly_score: float
+
+
 class SocSummaryRequest(BaseModel):
     summary: ScanSummary
+    flagged_incidents: list[FlaggedIncident] = Field(
+        default_factory=list,
+        description="Top-severity detections from the scan (capped client-side), most severe first.",
+    )
 
 
 class SocSummaryResponse(BaseModel):

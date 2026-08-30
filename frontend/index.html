@@ -13,9 +13,12 @@
         <span class="brand-mark">AS.TR.ID</span>
         <span class="brand-sub">Autonomous Threat &amp; Intrusion Detection</span>
       </div>
-      <div class="status-pill" id="statusPill">
-        <span class="dot" id="statusDot"></span>
-        <span id="statusText">Checking backend…</span>
+      <div style="display:flex;align-items:center;">
+        <div class="status-pill" id="statusPill">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Checking backend…</span>
+        </div>
+        <button id="themeToggle" class="theme-toggle" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
       </div>
     </div>
   </header>
@@ -101,6 +104,13 @@
               </div>
             </div>
 
+            <div class="flagged-panel">
+              <h3>Flagged incidents</h3>
+              <div id="flaggedList" class="flagged-list">
+                <div class="flagged-empty">Run a scan to see the highest-priority detections here.</div>
+              </div>
+            </div>
+
             <h3>Live event feed</h3>
             <div class="table-wrap">
               <table class="event-table">
@@ -112,8 +122,8 @@
             </div>
 
             <div class="soc-row">
-              <button id="askSoc" class="btn-secondary" disabled>Ask AI SOC Assistant</button>
-              <span id="socHint" class="soc-hint">Finish a scan to enable this. Uses a local Ollama model for analyst-style commentary only — it never changes the detection result above.</span>
+              <button id="askSoc" class="btn-secondary" disabled>Generate AI incident report</button>
+              <span id="socHint" class="soc-hint">Finish a scan to enable this. Uses a local Ollama model to write up the findings above into a report — it never changes the detection result itself.</span>
             </div>
             <div id="socReport" class="soc-report" hidden></div>
           </div>

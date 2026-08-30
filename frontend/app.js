@@ -13,6 +13,33 @@ const SAMPLE_ATTACK = {"Destination Port": 80, "Flow Duration": 80034360, "Total
 const $ = (sel) => document.querySelector(sel);
 const fmtPct = (x) => (x == null ? "—" : `${(x * 100).toFixed(1)}%`);
 
+// ---------------- theme toggle (defaults to light, remembers choice) ----------------
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const btn = $("#themeToggle");
+  if (btn) btn.textContent = theme === "dark" ? "☀" : "☾";
+}
+
+(function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem("astrid-theme");
+  } catch (e) { /* private browsing / storage blocked - fall through to default */ }
+  applyTheme(saved === "dark" ? "dark" : "light");
+})();
+
+document.addEventListener("DOMContentLoaded", () => {
+  const btn = $("#themeToggle");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    const next = current === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try { localStorage.setItem("astrid-theme", next); } catch (e) { /* ignore */ }
+  });
+});
+
 // ---------------- boot: health + model info + metrics ----------------
 
 async function boot() {
@@ -120,6 +147,45 @@ $("#runDetect").addEventListener("click", async () => {
 // ---------------- CSV scan ----------------
 
 let lastSummary = null;
+let lastFlaggedIncidents = [];
+
+const SEVERITY_RANK = { Critical: 3, High: 2, Medium: 1, None: 0 };
+
+// Picks the highest-priority individual detections out of a scan's rows -
+// used both for the "Flagged incidents" panel and as context sent to the AI
+// incident report, so the report can reference real events instead of just
+// the aggregate counts.
+function pickFlaggedIncidents(rows, limit = 8) {
+  return rows
+    .filter((r) => r.is_anomaly)
+    .sort((a, b) => {
+      const sevDiff = (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0);
+      if (sevDiff !== 0) return sevDiff;
+      return (b.confidence ?? 0) - (a.confidence ?? 0);
+    })
+    .slice(0, limit);
+}
+
+function renderFlaggedList(incidents) {
+  const container = $("#flaggedList");
+  if (!incidents.length) {
+    container.innerHTML = '<div class="flagged-empty">No anomalies were flagged in this scan.</div>';
+    return;
+  }
+  container.innerHTML = "";
+  incidents.forEach((inc, i) => {
+    const row = document.createElement("div");
+    row.className = "flagged-item";
+    row.innerHTML = `
+      <span class="rank">#${i + 1}</span>
+      <span class="sev-tag ${inc.severity}">${inc.severity}</span>
+      <span class="attack-name">${inc.attack_type}</span>
+      <span class="row-idx">row ${inc.index}</span>
+      <span class="conf">${inc.confidence != null ? (inc.confidence * 100).toFixed(0) + "%" : "—"}</span>
+    `;
+    container.appendChild(row);
+  });
+}
 
 function renderBars(container, counts, sevMode) {
   container.innerHTML = "";
@@ -213,6 +279,7 @@ $("#scanForm").addEventListener("submit", async (e) => {
   $("#scanProgress").hidden = false;
   $("#askSoc").disabled = true;
   $("#socReport").hidden = true;
+  $("#flaggedList").innerHTML = '<div class="flagged-empty">Scanning…</div>';
 
   try {
     const form = new FormData();
@@ -226,6 +293,8 @@ $("#scanForm").addEventListener("submit", async (e) => {
     if (!res.ok) throw new Error(data.detail || "Scan failed");
 
     lastSummary = data.summary;
+    lastFlaggedIncidents = pickFlaggedIncidents(data.rows);
+    renderFlaggedList(lastFlaggedIncidents);
     await replayRows(data.rows, data.summary);
     $("#askSoc").disabled = false;
   } catch (e) {
@@ -237,30 +306,108 @@ $("#scanForm").addEventListener("submit", async (e) => {
   }
 });
 
+// ---------------- AI incident report rendering ----------------
+
+function escapeHtml(s) {
+  const div = document.createElement("div");
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+const RISK_WORDS = ["Critical", "High", "Medium", "Low"];
+
+// Renders a report following the "## SECTION TITLE" convention requested in
+// backend/llm.py's prompt. Falls back to plain preformatted text (still
+// escaped) if the model didn't follow that convention - a local LLM isn't
+// guaranteed to, and this must never silently drop content.
+function renderReport(container, text) {
+  const sections = text.split(/\n(?=##\s)/).map((s) => s.trim()).filter(Boolean);
+  const parsed = sections
+    .map((s) => {
+      const m = s.match(/^##\s*(.+?)\s*\n([\s\S]*)$/);
+      return m ? { title: m[1].trim(), body: m[2].trim() } : null;
+    })
+    .filter(Boolean);
+
+  if (parsed.length === 0) {
+    container.className = "soc-report plain";
+    container.textContent = text;
+    return;
+  }
+
+  container.className = "soc-report";
+  container.innerHTML = "";
+
+  for (const { title, body } of parsed) {
+    const section = document.createElement("div");
+    section.className = "report-section";
+
+    const h4 = document.createElement("h4");
+    h4.textContent = title;
+    if (/executive summary/i.test(title)) {
+      const found = RISK_WORDS.find((w) => new RegExp(`\\b${w}\\b`, "i").test(body));
+      if (found) {
+        const badge = document.createElement("span");
+        badge.className = `report-risk ${found}`;
+        badge.textContent = found + " risk";
+        h4.appendChild(badge);
+      }
+    }
+    section.appendChild(h4);
+
+    // Turn consecutive numbered/bulleted lines into a real list; everything
+    // else becomes paragraphs, split on blank lines.
+    const lines = body.split("\n").map((l) => l.trim()).filter(Boolean);
+    let list = null;
+    for (const line of lines) {
+      const bulletMatch = line.match(/^(?:\d+[.)]|[-*])\s+(.*)$/);
+      if (bulletMatch) {
+        if (!list) {
+          list = document.createElement("ol");
+          section.appendChild(list);
+        }
+        const li = document.createElement("li");
+        li.innerHTML = escapeHtml(bulletMatch[1]);
+        list.appendChild(li);
+      } else {
+        list = null;
+        const p = document.createElement("p");
+        p.innerHTML = escapeHtml(line);
+        section.appendChild(p);
+      }
+    }
+    container.appendChild(section);
+  }
+}
+
 $("#askSoc").addEventListener("click", async () => {
   if (!lastSummary) return;
   const btn = $("#askSoc");
   const box = $("#socReport");
   btn.disabled = true;
-  btn.textContent = "Asking…";
+  btn.textContent = "Generating…";
   box.hidden = false;
+  box.className = "soc-report plain";
   box.textContent = "Contacting local Ollama model…";
   try {
     const res = await fetch(`${API}/api/v1/soc-summary`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ summary: lastSummary }),
+      body: JSON.stringify({ summary: lastSummary, flagged_incidents: lastFlaggedIncidents }),
     });
     const data = await res.json();
-    box.textContent = data.report;
     if (!data.llm_available) {
-      box.textContent += "\n\n(No local Ollama instance was reachable, so this is the raw fallback message rather than a generated report.)";
+      box.className = "soc-report plain";
+      box.textContent = data.report + "\n\n(No local Ollama instance was reachable, so this is the raw fallback message rather than a generated report. Set OLLAMA_HOST / run `ollama serve` to enable it.)";
+    } else {
+      renderReport(box, data.report);
     }
   } catch (e) {
+    box.className = "soc-report plain";
     box.textContent = "Error: " + e.message;
   } finally {
     btn.disabled = false;
-    btn.textContent = "Ask AI SOC Assistant";
+    btn.textContent = "Generate AI incident report";
   }
 });
 

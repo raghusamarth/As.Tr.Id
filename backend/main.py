@@ -194,11 +194,13 @@ async def scan(
 
 @app.post("/api/v1/soc-summary", response_model=SocSummaryResponse)
 def soc_summary(req: SocSummaryRequest) -> SocSummaryResponse:
-    """Ask the local Ollama model (analyst-assistance only) to write a short
-    report about a detection summary that has ALREADY been computed by
-    /api/v1/scan. This endpoint never makes or changes the detection
-    decision - it only explains numbers it's handed."""
-    prompt = build_soc_prompt(req.summary.model_dump())
+    """Ask the local Ollama model (analyst-assistance only) to write a full
+    incident report about a detection summary that has ALREADY been computed
+    by /api/v1/scan, optionally naming specific flagged incidents. This
+    endpoint never makes or changes the detection decision - it only
+    explains data it's handed."""
+    flagged = [f.model_dump() for f in req.flagged_incidents]
+    prompt = build_soc_prompt(req.summary.model_dump(), flagged)
     report = ask_ollama(prompt)
     return SocSummaryResponse(report=report, llm_available=not report.startswith("[LLM unavailable"))
 

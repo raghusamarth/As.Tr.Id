@@ -1,4 +1,34 @@
+/* Light is the default theme; [data-theme="dark"] on <html> switches to the
+   dark palette (toggled + persisted by app.js). Everything below reads
+   colors through these custom properties so the two palettes stay in sync. */
 :root {
+  --bg: #f6f7fa;
+  --bg-elev: #ffffff;
+  --bg-elev-2: #eef1f6;
+  --border: #dde3ec;
+  --text: #182233;
+  --text-dim: #55647a;
+  --text-faint: #8896a8;
+  --accent: #1c6fd9;
+  --accent-hover: #1660bd;
+  --accent-dim: #cfe3fa;
+  --accent-ink: #ffffff;
+  --good: #1a9b5c;
+  --good-bg: rgba(26,155,92,0.12);
+  --warn: #a8710a;
+  --warn-bg: rgba(168,113,10,0.12);
+  --bad: #cf3a55;
+  --bad-bg: rgba(207,58,85,0.10);
+  --crit: #d92851;
+  --crit-bg: rgba(217,40,81,0.12);
+  --disabled-bg: #e4e8ee;
+  --code-bg: #0b0f14;
+  --code-text: #b9d4ee;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+:root[data-theme="dark"] {
   --bg: #0b0f14;
   --bg-elev: #121821;
   --bg-elev-2: #171f2b;
@@ -7,13 +37,20 @@
   --text-dim: #93a0b4;
   --text-faint: #5c6b81;
   --accent: #3ba7ff;
+  --accent-hover: #57b7ff;
   --accent-dim: #1c5f8f;
+  --accent-ink: #06121d;
   --good: #33c07c;
+  --good-bg: rgba(51,192,124,0.15);
   --warn: #e0a83e;
+  --warn-bg: rgba(224,168,62,0.18);
   --bad: #e2536b;
+  --bad-bg: rgba(226,83,107,0.15);
   --crit: #ff5c7a;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --crit-bg: rgba(255,92,122,0.18);
+  --disabled-bg: #2a3444;
+  --code-bg: #060a0e;
+  --code-text: #b9d4ee;
 }
 
 * { box-sizing: border-box; }
@@ -73,8 +110,24 @@ html, body {
   background: var(--text-faint);
   transition: background 0.2s;
 }
-.dot.online { background: var(--good); box-shadow: 0 0 8px rgba(51,192,124,0.6); }
-.dot.offline { background: var(--bad); box-shadow: 0 0 8px rgba(226,83,107,0.6); }
+.dot.online { background: var(--good); box-shadow: 0 0 8px var(--good-bg); }
+.dot.offline { background: var(--bad); box-shadow: 0 0 8px var(--bad-bg); }
+
+.theme-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev-2);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 15px;
+  margin-left: 10px;
+}
+.theme-toggle:hover { color: var(--text); border-color: var(--accent-dim); }
 
 /* ---------- layout ---------- */
 
@@ -168,8 +221,8 @@ html, body {
 .code-input {
   width: 100%;
   min-height: 260px;
-  background: #060a0e;
-  color: #b9d4ee;
+  background: var(--code-bg);
+  color: var(--code-text);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px;
@@ -209,13 +262,13 @@ html, body {
 }
 .btn-primary {
   background: var(--accent);
-  color: #06121d;
+  color: var(--accent-ink);
   padding: 10px 16px;
   width: 100%;
   border: none;
 }
-.btn-primary:hover { background: #57b7ff; }
-.btn-primary:disabled { background: #2a3444; color: var(--text-faint); cursor: not-allowed; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:disabled { background: var(--disabled-bg); color: var(--text-faint); cursor: not-allowed; }
 
 .btn-secondary {
   background: var(--bg-elev-2);
@@ -330,18 +383,46 @@ html, body {
 }
 .event-table td {
   padding: 6px 10px;
-  border-bottom: 1px solid #182030;
+  border-bottom: 1px solid var(--border);
   font-family: var(--mono);
 }
-.event-table tbody tr.is-anomaly { background: rgba(226, 83, 107, 0.06); }
+.event-table tbody tr.is-anomaly { background: var(--bad-bg); }
 .pill { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; }
-.pill.benign { background: rgba(51,192,124,0.15); color: var(--good); }
-.pill.anomaly { background: rgba(226,83,107,0.15); color: var(--bad); }
+.pill.benign { background: var(--good-bg); color: var(--good); }
+.pill.anomaly { background: var(--bad-bg); color: var(--bad); }
 .sev-tag { font-size: 10.5px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
-.sev-tag.Critical { background: rgba(255,92,122,0.18); color: var(--crit); }
-.sev-tag.High { background: rgba(226,83,107,0.18); color: var(--bad); }
-.sev-tag.Medium { background: rgba(224,168,62,0.18); color: var(--warn); }
-.sev-tag.None { background: rgba(51,192,124,0.15); color: var(--good); }
+.sev-tag.Critical { background: var(--crit-bg); color: var(--crit); }
+.sev-tag.High { background: var(--bad-bg); color: var(--bad); }
+.sev-tag.Medium { background: var(--warn-bg); color: var(--warn); }
+.sev-tag.None { background: var(--good-bg); color: var(--good); }
+
+/* ---------- flagged incidents ---------- */
+
+.flagged-panel { margin: 4px 0 20px; }
+.flagged-list { display: flex; flex-direction: column; gap: 6px; }
+.flagged-empty { color: var(--text-faint); font-size: 12px; }
+.flagged-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev-2);
+  font-size: 12.5px;
+}
+.flagged-item .rank {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  width: 18px;
+  flex-shrink: 0;
+}
+.flagged-item .attack-name { font-weight: 600; flex: 1; }
+.flagged-item .row-idx { color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+.flagged-item .conf { font-family: var(--mono); color: var(--text-dim); width: 48px; text-align: right; }
+
+/* ---------- AI incident report ---------- */
 
 .soc-row {
   display: flex;
@@ -356,11 +437,35 @@ html, body {
   background: var(--bg-elev-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 16px;
-  white-space: pre-wrap;
+  padding: 18px 20px;
   font-size: 13px;
   color: var(--text);
 }
+.soc-report.plain { white-space: pre-wrap; }
+.report-section + .report-section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.report-section h4 {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+.report-section p { margin: 0 0 8px; line-height: 1.6; }
+.report-section p:last-child { margin-bottom: 0; }
+.report-section ol, .report-section ul { margin: 0; padding-left: 20px; line-height: 1.7; }
+.report-risk {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.report-risk.Low { background: var(--good-bg); color: var(--good); }
+.report-risk.Medium { background: var(--warn-bg); color: var(--warn); }
+.report-risk.High { background: var(--bad-bg); color: var(--bad); }
+.report-risk.Critical { background: var(--crit-bg); color: var(--crit); }
 
 .page-footer {
   margin-top: 32px;

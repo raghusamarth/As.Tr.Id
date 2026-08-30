@@ -209,3 +209,31 @@ def test_soc_summary_reports_llm_unavailable_gracefully(client_with_model, monke
     body = resp.json()
     assert body["llm_available"] is False
     assert "LLM unavailable" in body["report"]
+
+
+def test_soc_summary_accepts_flagged_incidents(client_with_model, monkeypatch):
+    # The prompt sent to the (mocked) LLM should reference the specific
+    # flagged incident, not just the aggregate counts.
+    captured = {}
+
+    def fake_ask_ollama(prompt, model=None, timeout=120):
+        captured["prompt"] = prompt
+        return "## EXECUTIVE SUMMARY\nfake report"
+
+    monkeypatch.setattr("backend.main.ask_ollama", fake_ask_ollama)
+
+    summary = {
+        "total_events": 10, "anomaly_count": 1, "anomaly_rate": 0.1,
+        "attack_counts": {"DDoS": 1}, "severity_counts": {"Critical": 1},
+    }
+    incidents = [{"index": 3, "attack_type": "DDoS", "severity": "Critical",
+                  "confidence": 0.91, "anomaly_score": -0.4}]
+    resp = client_with_model.post(
+        "/api/v1/soc-summary",
+        json={"summary": summary, "flagged_incidents": incidents},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["llm_available"] is True
+    assert "row 3" in captured["prompt"]
+    assert "DDoS" in captured["prompt"]

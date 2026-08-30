@@ -42,20 +42,58 @@ def ask_ollama(prompt: str, model: str | None = None, timeout: int = 120) -> str
         return f"[LLM unavailable: {e}]"
 
 
-def build_soc_prompt(summary: dict) -> str:
-    summary_text = f"""
-Total events: {summary.get('total_events')}
-Total anomalies: {summary.get('anomaly_count')}
-Anomaly rate: {summary.get('anomaly_rate', 0) * 100:.2f}%
+def build_soc_prompt(summary: dict, flagged_incidents: list[dict] | None = None) -> str:
+    """Build a prompt for a full incident report, not just a short blurb.
 
-Attack counts: {summary.get('attack_counts', {})}
-Severity counts: {summary.get('severity_counts', {})}
-"""
-    return f"""You are an AI SOC Analyst. Given the intrusion detection summary below, write:
-1) A short situational report (3-5 lines).
-2) 3 immediate mitigation actions the SOC team should consider.
-3) One suggestion for how to tune IDS rules or network config.
+    `summary` is the aggregate ScanSummary (counts only). `flagged_incidents`
+    is a small, already-selected list of the most severe individual
+    detections (see frontend/app.js `pickFlaggedIncidents`) - passing actual
+    events, not just totals, is what lets the model reference specific
+    findings ("incident #1: DDoS, Critical, 94% confidence") instead of
+    vaguely restating the counts. The model still never sees raw flow
+    features and makes no detection decision - it only narrates a decision
+    Detector already made.
+    """
+    flagged_incidents = flagged_incidents or []
 
-Summary:
+    summary_text = f"""Total events scanned: {summary.get('total_events')}
+Flagged as anomalous: {summary.get('anomaly_count')} ({summary.get('anomaly_rate', 0) * 100:.1f}%)
+Attack type breakdown: {summary.get('attack_counts', {})}
+Severity breakdown: {summary.get('severity_counts', {})}"""
+
+    if flagged_incidents:
+        lines = []
+        for i, inc in enumerate(flagged_incidents, start=1):
+            conf = inc.get("confidence")
+            conf_str = f"{conf * 100:.0f}% confidence" if conf is not None else "confidence n/a"
+            lines.append(
+                f"  {i}. row {inc.get('index')}: {inc.get('attack_type')} "
+                f"[{inc.get('severity')}] - {conf_str}, anomaly score {inc.get('anomaly_score'):.3f}"
+            )
+        incidents_text = "Highest-priority individual detections (most severe first):\n" + "\n".join(lines)
+    else:
+        incidents_text = "No individual incidents were flagged (all scanned traffic was classified as benign)."
+
+    return f"""You are an AI SOC (Security Operations Center) analyst assistant. A network intrusion detection pipeline (IsolationForest anomaly gate -> RandomForest attack classifier) has already scanned a batch of traffic and made its detection decisions - those decisions are final and not yours to make or second-guess. Your job is only to write a clear incident report explaining what was found, using ONLY the data below. Do not invent IP addresses, timestamps, hostnames, or details not present in the data.
+
+SCAN SUMMARY:
 {summary_text}
+
+{incidents_text}
+
+Write an incident report with exactly these sections, each on its own line starting with "## ":
+
+## EXECUTIVE SUMMARY
+3-4 sentences: what was scanned, the overall anomaly rate, and the headline risk level (Low/Medium/High/Critical) with one sentence of justification.
+
+## KEY FINDINGS
+A numbered list covering the flagged incidents above (reference them by attack type and severity) and any notable patterns in the attack-type or severity breakdown. If nothing was flagged, say so plainly.
+
+## RECOMMENDED ACTIONS
+3-5 concrete, prioritized actions a SOC team should take right now, ordered most urgent first.
+
+## SUGGESTED IDS TUNING
+1-2 sentences on how the detection rules or thresholds could be adjusted based on what this scan showed, if anything stands out.
+
+Keep the whole report under 350 words. Do not repeat the raw summary numbers verbatim - synthesize them.
 """
