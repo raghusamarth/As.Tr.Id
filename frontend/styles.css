@@ -627,4 +627,73 @@ html, body {
 .confused-item .count { margin-left: auto; color: var(--text-dim); }
 
 .fpr-line { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+
+/* ---------- AI SOC Analyst (read-only investigation agent) ---------- */
+/* Deliberately styled as report cards in a log, like .incident-card and
+   .soc-report above - not chat bubbles - so this reads as part of the SOC
+   dashboard rather than a generic chat widget. */
+
+.agent-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+
+.agent-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+  max-height: 560px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.agent-turn { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+
+.agent-role {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.agent-question {
+  background: var(--bg-elev-2);
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-answer { padding: 12px 14px; font-size: 13px; }
+.agent-answer .agent-role { display: flex; align-items: center; gap: 8px; }
+.agent-provider { font-family: var(--mono); text-transform: none; letter-spacing: 0; color: var(--accent); font-weight: 500; }
+.agent-answer.agent-loading { color: var(--text-faint); font-style: italic; }
+
+.agent-tools-consulted { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+
+.agent-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.agent-input-row { display: flex; gap: 8px; margin-top: 2px; }
+.agent-input-row input[type="text"] {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.agent-input-row input[type="text"]:focus { outline: none; border-color: var(--accent-dim); }
+.agent-input-row .btn-primary { width: auto; padding: 10px 18px; }
+
+.incident-card .agent-ask-btn { margin-top: 8px; font-size: 11px; padding: 4px 10px; }
 .fpr-line b { color: var(--text); font-family: var(--mono); }

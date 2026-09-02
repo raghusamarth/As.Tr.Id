@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config
+from backend import agent
 from backend.db import Alert as AlertModel
 from backend.db import Detection as DetectionModel
 from backend.db import Incident as IncidentModel
@@ -41,6 +42,8 @@ from backend.db import db_health_check, get_db, init_engine
 from backend.llm import ask_ollama, build_soc_prompt
 from backend.persistence import persist_scan
 from backend.schemas import (
+    AgentInvestigateRequest,
+    AgentInvestigateResponse,
     AlertItem,
     ConfusedPair,
     DetectBatchRequest,
@@ -97,8 +100,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="As.Tr.Id Detection API",
     description="Autonomous Network Threat Detection - two-stage IsolationForest -> RandomForest pipeline, "
-                 "with persisted scans/alerts/incidents and a local AI SOC assistant.",
-    version="0.3.0",
+                 "with persisted scans/alerts/incidents and a read-only AI SOC investigation agent.",
+    version="0.4.0",
     lifespan=lifespan,
 )
 
@@ -370,6 +373,26 @@ def soc_summary(req: SocSummaryRequest) -> SocSummaryResponse:
     prompt = build_soc_prompt(req.summary.model_dump(), flagged)
     report = ask_ollama(prompt)
     return SocSummaryResponse(report=report, llm_available=not report.startswith("[LLM unavailable"))
+
+
+@app.post("/api/v1/agent/investigate", response_model=AgentInvestigateResponse)
+def agent_investigate(req: AgentInvestigateRequest, db: Session = Depends(get_db)) -> AgentInvestigateResponse:
+    """Read-only AI SOC investigation agent (see backend/agent.py and
+    backend/agent_tools.py). Analyst-assistance only, same guarantee as
+    /api/v1/soc-summary: this endpoint never changes a detection result,
+    attack classification, severity, or any database record - it can only
+    read what /api/v1/scan already persisted, through a whitelisted set of
+    read-only tools, and never executes shell commands or arbitrary SQL."""
+    result = agent.investigate(db, req.message, req.incident_id)
+    return AgentInvestigateResponse(
+        answer=result.answer,
+        evidence=result.evidence,
+        tools_used=result.tools_used,
+        incident_ids=result.incident_ids,
+        mitre=result.mitre,
+        provider=result.provider,
+        llm_available=result.llm_available,
+    )
 
 
 @app.exception_handler(Exception)

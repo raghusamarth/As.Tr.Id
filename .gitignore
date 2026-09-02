@@ -1,5 +1,5 @@
 # Dataset - large (CICIDS2017, ~850MB), not source, gitignored on purpose.
-# See README "How to run ML evaluation" for how to obtain it.
+# See README "Getting started" for how to obtain it.
 data/
 
 # Trained model artifact - a build output of ml/training/train.py, not source.

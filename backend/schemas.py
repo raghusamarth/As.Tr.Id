@@ -229,3 +229,39 @@ class AlertItem(BaseModel):
 
 class IncidentDetailResponse(IncidentListItem):
     alerts: list[AlertItem]
+
+
+class AgentInvestigateRequest(BaseModel):
+    message: str = Field(..., description="The analyst's question, in plain English.")
+    incident_id: int | None = Field(
+        default=None,
+        description="Optional incident to focus the investigation on. When set, the agent always "
+                    "retrieves this incident and its events before doing anything else.",
+    )
+
+
+class AgentEvidenceItem(BaseModel):
+    """One tool call the agent made, and exactly what it got back - the real
+    evidence trail, not a hidden chain-of-thought (see backend/agent.py)."""
+    tool: str
+    args: dict[str, Any]
+    summary: str
+    data: dict[str, Any]
+
+
+class AgentMitreItem(BaseModel):
+    attack_type: str | None = None
+    technique_id: str | None = None
+    technique_name: str | None = None
+    tactic: str | None = None
+    reason: str | None = None
+
+
+class AgentInvestigateResponse(BaseModel):
+    answer: str = Field(..., description="## EVIDENCE / ## ASSESSMENT / ## MITRE ATT&CK / ## RECOMMENDED ACTIONS sections.")
+    evidence: list[AgentEvidenceItem]
+    tools_used: list[str]
+    incident_ids: list[int]
+    mitre: list[AgentMitreItem]
+    provider: str
+    llm_available: bool

@@ -236,6 +236,10 @@ function renderIncidents(incidents) {
     container.innerHTML = '<div class="flagged-empty">No incidents for this scan.</div>';
     return;
   }
+  // Server returns most-severe-first (backend/correlation.py) - track the
+  // top one as the default context for the AI SOC Analyst's incident-scoped
+  // pre-built investigations below, until the analyst picks a specific one.
+  lastIncidentId = incidents[0].id;
   container.innerHTML = "";
   incidents.forEach((inc) => {
     const card = document.createElement("div");
@@ -251,10 +255,23 @@ function renderIncidents(incidents) {
         ${mitre}
       </div>
       ${inc.mitre_reason ? `<div class="mitre-reason">${inc.mitre_reason}</div>` : ""}
+      <button type="button" class="btn-ghost agent-ask-btn" data-incident-id="${inc.id}">Ask AI about this</button>
     `;
     container.appendChild(card);
   });
 }
+
+// Delegated click handler for every "Ask AI about this" button rendered
+// above - the incidents list is rebuilt often (renderIncidents), so one
+// listener on the (stable) container is simpler than re-attaching per card.
+$("#incidentsList").addEventListener("click", (e) => {
+  const btn = e.target.closest(".agent-ask-btn");
+  if (!btn) return;
+  const incidentId = Number(btn.dataset.incidentId);
+  lastIncidentId = incidentId;
+  runAgentQuestion("Explain this incident.", incidentId);
+  $("#agentPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
 async function loadIncidentsForScan(scanId) {
   try {
@@ -649,5 +666,120 @@ $("#askSoc").addEventListener("click", async () => {
     btn.textContent = "Generate AI incident report";
   }
 });
+
+// ---------------- AI SOC Analyst (read-only investigation agent) ----------------
+// Talks only to POST /api/v1/agent/investigate. The endpoint is read-only end
+// to end (see backend/agent.py, backend/agent_tools.py) - it can retrieve
+// evidence and write an assessment, never change a detection result.
+
+let lastIncidentId = null; // most-severe incident from the last scan viewed, if any
+
+const AGENT_PREBUILT = [
+  { label: "Investigate highest-risk incident", message: "Investigate the highest-risk incident.", useIncident: false },
+  { label: "Explain this incident", message: "Explain this incident.", useIncident: true },
+  { label: "Summarize recent activity", message: "Summarize recent attack activity.", useIncident: false },
+  { label: "Explain why this was detected", message: "Explain why this incident was detected, referencing the specific detections.", useIncident: true },
+  { label: "Analyze attack distribution", message: "Analyze the attack type distribution across recent activity.", useIncident: false },
+  { label: "Explain model performance", message: "Explain the model's current performance and where it struggles.", useIncident: false },
+  { label: "Map this incident to MITRE", message: "What MITRE ATT&CK technique does this incident correspond to?", useIncident: true },
+  { label: "Recommend next steps", message: "What should a SOC analyst do next for this incident?", useIncident: true },
+];
+
+function renderAgentPrebuilt() {
+  const container = $("#agentPrebuilt");
+  if (!container) return;
+  AGENT_PREBUILT.forEach((action) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-ghost";
+    btn.textContent = action.label;
+    btn.addEventListener("click", () => {
+      if (action.useIncident && lastIncidentId == null) {
+        alert("Run a scan (or click “Ask AI about this” on an incident) first, so there's an incident to investigate.");
+        return;
+      }
+      runAgentQuestion(action.message, action.useIncident ? lastIncidentId : null);
+    });
+    container.appendChild(btn);
+  });
+}
+
+function agentToolChips(toolsUsed) {
+  if (!toolsUsed || !toolsUsed.length) return "";
+  return `<div class="agent-tools-consulted">${toolsUsed.map((t) => `<span class="explain-chip">✓ ${t}</span>`).join("")}</div>`;
+}
+
+function agentBadges(data) {
+  const parts = [];
+  (data.incident_ids || []).forEach((id) => parts.push(`<span class="incident-count">Incident #${id}</span>`));
+  (data.mitre || []).forEach((m) => {
+    if (!m.technique_id) return;
+    parts.push(
+      `<span class="mitre-badge" title="${MITRE_LABEL}: ${m.reason || ""}">${MITRE_LABEL}: ${m.technique_id}${m.tactic ? " · " + m.tactic : ""}</span>`
+    );
+  });
+  if (!parts.length) return "";
+  return `<div class="agent-badges">${parts.join("")}</div>`;
+}
+
+async function runAgentQuestion(message, incidentId) {
+  const log = $("#agentLog");
+  const empty = log.querySelector(".flagged-empty");
+  if (empty) empty.remove();
+
+  const turn = document.createElement("div");
+  turn.className = "agent-turn";
+  turn.innerHTML = `
+    <div class="agent-question"><span class="agent-role">Analyst</span>${escapeHtml(message)}${incidentId != null ? ` <span class="incident-count">#${incidentId}</span>` : ""}</div>
+    <div class="agent-answer agent-loading"><span class="agent-role">AI SOC Analyst</span>Investigating…</div>
+  `;
+  log.appendChild(turn);
+  turn.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+  const answerBox = turn.querySelector(".agent-answer");
+  const askBtn = $("#agentAsk");
+  askBtn.disabled = true;
+
+  try {
+    const res = await fetch(`${API}/api/v1/agent/investigate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, incident_id: incidentId ?? undefined }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Request failed");
+
+    answerBox.classList.remove("agent-loading");
+    answerBox.innerHTML = `<span class="agent-role">AI SOC Analyst <span class="agent-provider">${data.llm_available ? data.provider : "no LLM reachable — evidence only"}</span></span>`;
+    answerBox.insertAdjacentHTML("beforeend", agentToolChips(data.tools_used));
+
+    const reportDiv = document.createElement("div");
+    reportDiv.className = "soc-report";
+    renderReport(reportDiv, data.answer);
+    answerBox.appendChild(reportDiv);
+
+    answerBox.insertAdjacentHTML("beforeend", agentBadges(data));
+  } catch (e) {
+    answerBox.classList.remove("agent-loading");
+    answerBox.innerHTML = `<span class="agent-role">AI SOC Analyst</span>Error: ${escapeHtml(e.message)}`;
+  } finally {
+    askBtn.disabled = false;
+    turn.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+renderAgentPrebuilt();
+
+const agentForm = $("#agentForm");
+if (agentForm) {
+  agentForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = $("#agentInput");
+    const message = input.value.trim();
+    if (!message) return;
+    runAgentQuestion(message, lastIncidentId);
+    input.value = "";
+  });
+}
 
 boot();
