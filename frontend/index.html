@@ -24,6 +24,14 @@
   </header>
 
   <main class="shell">
+    <!-- Real, live health checks - never hardcoded, see /health -->
+    <section class="health-row" id="healthRow">
+      <div class="health-pill" id="healthApi"><span class="dot"></span><span class="hp-label">API</span></div>
+      <div class="health-pill" id="healthModel"><span class="dot"></span><span class="hp-label">Model</span></div>
+      <div class="health-pill" id="healthDb"><span class="dot"></span><span class="hp-label">Database</span></div>
+      <div class="health-pill" id="healthAi"><span class="dot"></span><span class="hp-label">AI assistant</span></div>
+    </section>
+
     <!-- Stat cards -->
     <section class="cards" id="statCards">
       <div class="card">
@@ -45,6 +53,7 @@
       <div class="card">
         <div class="card-label">Anomaly-gate F1</div>
         <div class="card-value" id="cardGateF1">—</div>
+        <div class="card-sub" id="cardGateF1Sub"></div>
       </div>
       <div class="card">
         <div class="card-label">Classifier macro-F1</div>
@@ -74,7 +83,7 @@
       <section class="panel panel-wide">
         <div class="panel-head">
           <h2>Scan a CICIDS CSV</h2>
-          <p>Upload one of the CICIDS2017 day-files (or any subset with the same columns). Processed server-side, then replayed here as a live feed.</p>
+          <p>Upload one of the CICIDS2017 day-files (or any subset with the same columns). Processed server-side, then replayed here as a live feed, and persisted so it survives a refresh.</p>
         </div>
         <div class="panel-body">
           <form id="scanForm" class="scan-form">
@@ -87,6 +96,7 @@
           </form>
 
           <div id="scanProgress" class="scan-progress" hidden>
+            <p class="viewing-note" id="viewingNote" hidden></p>
             <div class="kpis">
               <div class="kpi"><span class="kpi-value" id="kpiTotal">0</span><span class="kpi-label">Events</span></div>
               <div class="kpi"><span class="kpi-value" id="kpiAnomalies">0</span><span class="kpi-label">Anomalies</span></div>
@@ -105,9 +115,16 @@
             </div>
 
             <div class="flagged-panel">
-              <h3>Flagged incidents</h3>
+              <h3>Flagged incidents <span class="panel-sub">top individual detections</span></h3>
               <div id="flaggedList" class="flagged-list">
                 <div class="flagged-empty">Run a scan to see the highest-priority detections here.</div>
+              </div>
+            </div>
+
+            <div class="incidents-panel">
+              <h3>Incidents <span class="panel-sub">alerts correlated by attack type + destination port</span></h3>
+              <div id="incidentsList" class="incidents-list">
+                <div class="flagged-empty">Run a scan to see correlated incidents here.</div>
               </div>
             </div>
 
@@ -115,7 +132,7 @@
             <div class="table-wrap">
               <table class="event-table">
                 <thead>
-                  <tr><th>#</th><th>Result</th><th>Attack type</th><th>Severity</th><th>Confidence</th><th>Anomaly score</th></tr>
+                  <tr><th>#</th><th>Result</th><th>Attack type</th><th>Severity</th><th>Confidence</th><th>Anomaly score</th><th>Why</th></tr>
                 </thead>
                 <tbody id="eventTableBody"></tbody>
               </table>
@@ -131,10 +148,36 @@
       </section>
     </div>
 
+    <!-- Recent scans - persisted, survives a refresh -->
+    <section class="panel panel-wide" id="recentScansPanel" style="margin-top:20px;">
+      <div class="panel-head">
+        <h2>Recent scans</h2>
+        <p>Every scan is now saved to the database instead of only living in this browser tab - reopen any of these to reload its incidents and event feed above.</p>
+      </div>
+      <div class="panel-body">
+        <div id="recentScansList" class="recent-scans-list">
+          <div class="flagged-empty">No scans yet — run one above.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Model observatory -->
+    <section class="panel panel-wide" id="observatoryPanel" style="margin-top:20px;">
+      <div class="panel-head">
+        <h2>Model observatory</h2>
+        <p>Where the model actually fails, not just its headline accuracy — read straight from <code>results/error_analysis.json</code> and <code>results/per_class_metrics.csv</code>, produced once by <code>ml.training.train</code>.</p>
+      </div>
+      <div class="panel-body">
+        <div id="observatoryContent">
+          <div class="flagged-empty">No evaluation results yet — run <code>python -m ml.training.train</code> first.</div>
+        </div>
+      </div>
+    </section>
+
     <footer class="page-footer">
       <p>
         Two-stage pipeline: IsolationForest anomaly gate → RandomForest attack classifier, trained on CICIDS2017.
-        The anomaly gate's real recall is the known bottleneck (see the F1 figure above and the project README) — this dashboard shows the model's actual behavior, not an idealized one.
+        The anomaly gate's real recall is the known bottleneck (see the F1 figure above and the Model observatory panel) — this dashboard shows the model's actual measured behavior, not an idealized one.
       </p>
     </footer>
   </main>

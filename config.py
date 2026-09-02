@@ -31,3 +31,10 @@ DATABASE_URL: str = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'astr
 
 ENVIRONMENT: str = os.environ.get("ENVIRONMENT", "development")
 LOG_LEVEL: str = os.environ.get("LOG_LEVEL", "INFO")
+
+# /api/v1/scan reads the whole upload into memory before the MAX_SCAN_ROWS
+# row cap (in backend/service.py) ever applies, so a byte-size ceiling is
+# the real defense against a huge upload - 25MB comfortably covers a
+# 5,000-row CICIDS-format CSV (a full day-file is 50-225MB for 150k-500k+
+# rows) with headroom to spare.
+MAX_UPLOAD_BYTES: int = int(os.environ.get("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)))

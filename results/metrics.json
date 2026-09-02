@@ -20,60 +20,60 @@
     "Web Attack - XSS"
   ],
   "end_to_end": {
-    "accuracy": 0.8490120016973715,
+    "accuracy": 0.8549788228888943,
     "macro_avg": {
-      "precision": 0.22827586688965784,
-      "recall": 0.3925344184567562,
-      "f1-score": 0.2304197587447384,
+      "precision": 0.23463225784102099,
+      "recall": 0.41475061884990233,
+      "f1-score": 0.2418061059227456,
       "support": 499596.0
     },
     "weighted_avg": {
-      "precision": 0.851908299078636,
-      "recall": 0.8490120016973715,
-      "f1-score": 0.8462059791286057,
+      "precision": 0.8640403829452373,
+      "recall": 0.8549788228888943,
+      "f1-score": 0.8558503204348036,
       "support": 499596.0
     },
     "per_class": {
       "BENIGN": {
-        "precision": 0.9000634869686507,
-        "recall": 0.9201690911591479,
-        "f1-score": 0.9100052495943495,
+        "precision": 0.9105193159011686,
+        "recall": 0.9151262754825058,
+        "f1-score": 0.9128169829325907,
         "support": 414451.0
       },
       "Bot": {
-        "precision": 0.0033514872224549644,
+        "precision": 0.0031872509960159364,
         "recall": 0.020512820512820513,
-        "f1-score": 0.005761613251710479,
+        "f1-score": 0.005517241379310344,
         "support": 390.0
       },
       "DDoS": {
-        "precision": 0.7696845174973489,
-        "recall": 0.4535796586337539,
-        "f1-score": 0.5707896094959574,
+        "precision": 0.8098819043584177,
+        "recall": 0.5973128149045034,
+        "f1-score": 0.6875421480915345,
         "support": 25603.0
       },
       "DoS GoldenEye": {
-        "precision": 0.12476220672162333,
-        "recall": 0.38278210116731515,
-        "f1-score": 0.18818747010999523,
+        "precision": 0.14321089558398678,
+        "recall": 0.5063229571984436,
+        "f1-score": 0.22327077747989277,
         "support": 2056.0
       },
       "DoS Hulk": {
-        "precision": 0.8809414921186621,
-        "recall": 0.8358355752263589,
-        "f1-score": 0.8577959862249139,
+        "precision": 0.8809887719710775,
+        "recall": 0.8670485116723076,
+        "f1-score": 0.8739630563776589,
         "support": 34569.0
       },
       "DoS Slowhttptest": {
-        "precision": 0.4197969543147208,
-        "recall": 0.7906309751434034,
-        "f1-score": 0.5484084880636605,
+        "precision": 0.411651420317766,
+        "recall": 0.8173996175908221,
+        "f1-score": 0.547550432276657,
         "support": 1046.0
       },
       "DoS slowloris": {
-        "precision": 0.18797914750076664,
-        "recall": 0.5702325581395349,
-        "f1-score": 0.2827490774907749,
+        "precision": 0.18753744757339724,
+        "recall": 0.5823255813953488,
+        "f1-score": 0.28370722864264675,
         "support": 1075.0
       },
       "FTP-Patator": {
@@ -89,15 +89,15 @@
         "support": 2.0
       },
       "Infiltration": {
-        "precision": 0.0006204115396546376,
+        "precision": 0.0005885237861696911,
         "recall": 0.8571428571428571,
-        "f1-score": 0.0012399256044637321,
+        "f1-score": 0.001176239952950402,
         "support": 7.0
       },
       "PortScan": {
-        "precision": 0.08333333333333333,
-        "recall": 0.0018192844147968466,
-        "f1-score": 0.0035608308605341245,
+        "precision": 0.1201923076923077,
+        "recall": 0.0027564915375709797,
+        "f1-score": 0.0053893829156561575,
         "support": 18139.0
       },
       "SSH-Patator": {
@@ -107,9 +107,9 @@
         "support": 644.0
       },
       "Web Attack - Brute Force": {
-        "precision": 0.025408348457350273,
+        "precision": 0.023529411764705882,
         "recall": 0.047619047619047616,
-        "f1-score": 0.033136094674556214,
+        "f1-score": 0.031496062992125984,
         "support": 294.0
       },
       "Web Attack - Sql Injection": {
@@ -127,19 +127,19 @@
     },
     "confusion_matrix": [
       [
-        381365,
-        2379,
-        3475,
-        5521,
-        3904,
-        1141,
-        2648,
+        379275,
+        2502,
+        3590,
+        6228,
+        4048,
+        1220,
+        2712,
         0,
         72,
-        9665,
-        363,
-        2527,
-        537,
+        10189,
+        366,
+        2814,
+        581,
         0,
         854
       ],
@@ -161,9 +161,9 @@
         0
       ],
       [
-        13990,
+        10310,
         0,
-        11613,
+        15293,
         0,
         0,
         0,
@@ -178,10 +178,10 @@
         0
       ],
       [
-        1268,
+        1014,
         0,
         0,
-        787,
+        1041,
         0,
         1,
         0,
@@ -195,29 +195,12 @@
         0
       ],
       [
-        5675,
+        4596,
         0,
         0,
         0,
-        28894,
+        29973,
         0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      [
-        219,
-        0,
-        0,
-        0,
-        0,
-        827,
         0,
         0,
         0,
@@ -229,13 +212,30 @@
         0
       ],
       [
-        460,
+        191,
+        0,
+        0,
+        0,
+        0,
+        855,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        447,
         0,
         0,
         0,
         1,
         1,
-        613,
+        626,
         0,
         0,
         0,
@@ -297,7 +297,7 @@
         0
       ],
       [
-        18106,
+        18089,
         0,
         0,
         0,
@@ -307,7 +307,7 @@
         0,
         0,
         0,
-        33,
+        50,
         0,
         0,
         0,
@@ -384,23 +384,24 @@
     ]
   },
   "isolation_forest_binary_detection": {
-    "precision": 0.5640096459209087,
-    "recall": 0.5026836572905045,
-    "f1": 0.5315837845893984,
+    "precision": 0.5764377227627396,
+    "recall": 0.5622408831992484,
+    "f1": 0.5692508011629497,
     "confusion_matrix": [
       [
-        381365,
-        33086
+        379275,
+        35176
       ],
       [
-        42344,
-        42801
+        37273,
+        47872
       ]
     ],
     "labels": [
       "benign",
       "attack"
-    ]
+    ],
+    "threshold_used": 0.009585760589300718
   },
   "random_forest_on_true_attacks_only": {
     "Bot": {
@@ -501,10 +502,127 @@
       "support": 85145.0
     }
   },
-  "artifact_path": "/sessions/rcw-01nbkawmif2s5gcqg7wny8ah/astrid_output/models/network_ids_model.pkl",
+  "error_analysis": {
+    "worst_recall_attack_classes": [
+      {
+        "class": "FTP-Patator",
+        "recall": 0.0,
+        "support": 1186
+      },
+      {
+        "class": "SSH-Patator",
+        "recall": 0.0,
+        "support": 644
+      },
+      {
+        "class": "Web Attack - Sql Injection",
+        "recall": 0.0,
+        "support": 4
+      },
+      {
+        "class": "PortScan",
+        "recall": 0.0027564915375709797,
+        "support": 18139
+      },
+      {
+        "class": "Web Attack - XSS",
+        "recall": 0.007692307692307693,
+        "support": 130
+      }
+    ],
+    "most_confused_pairs": [
+      {
+        "true_label": "PortScan",
+        "predicted_label": "BENIGN",
+        "count": 18089
+      },
+      {
+        "true_label": "DDoS",
+        "predicted_label": "BENIGN",
+        "count": 10310
+      },
+      {
+        "true_label": "BENIGN",
+        "predicted_label": "Infiltration",
+        "count": 10189
+      },
+      {
+        "true_label": "BENIGN",
+        "predicted_label": "DoS GoldenEye",
+        "count": 6228
+      },
+      {
+        "true_label": "DoS Hulk",
+        "predicted_label": "BENIGN",
+        "count": 4596
+      },
+      {
+        "true_label": "BENIGN",
+        "predicted_label": "DoS Hulk",
+        "count": 4048
+      },
+      {
+        "true_label": "BENIGN",
+        "predicted_label": "DDoS",
+        "count": 3590
+      },
+      {
+        "true_label": "BENIGN",
+        "predicted_label": "SSH-Patator",
+        "count": 2814
+      },
+      {
+        "true_label": "BENIGN",
+        "predicted_label": "DoS slowloris",
+        "count": 2712
+      },
+      {
+        "true_label": "BENIGN",
+        "predicted_label": "Bot",
+        "count": 2502
+      }
+    ],
+    "benign_false_positive_rate": 0.08487372451749423,
+    "n_benign_test_rows": 414451,
+    "n_benign_incorrectly_flagged": 35176
+  },
+  "isolation_forest_binary_detection_baseline_auto": {
+    "precision": 0.5640096459209087,
+    "recall": 0.5026836572905045,
+    "f1": 0.5315837845893984,
+    "threshold_used": null,
+    "note": "sklearn contamination='auto' .predict() cutoff, same fitted forest, same test set"
+  },
+  "threshold_analysis": {
+    "chosen_threshold": 0.009585760589300718,
+    "chosen_metrics": {
+      "threshold": 0.009585760589300718,
+      "precision": 0.5854220348247052,
+      "recall": 0.5870377982657036,
+      "f1": 0.586228803205786,
+      "true_positives": 29990,
+      "false_positives": 21238,
+      "true_negatives": 227433,
+      "false_negatives": 21097
+    },
+    "sklearn_default_threshold_baseline": {
+      "threshold": 0.0005780979803627351,
+      "precision": 0.5897685396049853,
+      "recall": 0.5576173977724275,
+      "f1": 0.5732425117467728,
+      "true_positives": 28487,
+      "false_positives": 19815,
+      "true_negatives": 228856,
+      "false_negatives": 22600
+    },
+    "n_validation_rows": 299758,
+    "n_validation_attack_rows": 51087,
+    "methodology": "Threshold swept on a validation split carved out of the training data only (stratified 15% of the train split, disjoint from the IsolationForest fit rows and from the held-out test set). The chosen threshold maximizes F1 on this validation split. The held-out test set is only ever scored once, after the threshold is already fixed - see results/threshold_analysis.csv for the full precision/recall/F1 tradeoff curve, not just the one chosen point."
+  },
+  "artifact_path": "ml/models/network_ids_model.pkl",
   "metadata": {
     "sklearn_version": "1.7.2",
-    "python_version": "3.10.12",
+    "python_version": "3.11.15",
     "n_train_rows": 1998384,
     "n_test_rows": 499596,
     "n_features": 78,
@@ -519,6 +637,7 @@
       "Wednesday-workingHours.pcap_ISCX.csv"
     ],
     "random_state": 42,
+    "iso_threshold": 0.009585760589300718,
     "label_distribution_full": {
       "BENIGN": 2072254,
       "DoS Hulk": 172846,

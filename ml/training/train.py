@@ -34,13 +34,15 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from sklearn.metrics import f1_score, precision_score, recall_score
+
+from ml.evaluation.evaluate import evaluate_pipeline, sweep_iso_threshold
 from ml.preprocessing.preprocess import (
     BENIGN_LABEL,
     LABEL_COLUMN,
     get_feature_columns,
     load_and_clean_csvs,
 )
-from ml.evaluation.evaluate import evaluate_pipeline
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -75,20 +77,53 @@ def train(data_dir: Path, output_dir: Path, results_dir: Path, sample_frac: floa
     del df
     logger.info("Train: %d rows, Test: %d rows", len(train_df), len(test_df))
 
+    # ---- Further split train into fit/validation, for threshold tuning ----
+    # The validation split exists ONLY to pick the IsolationForest decision
+    # threshold. It is disjoint from the rows the forest is fit on and from
+    # the held-out test set, so the test set is never touched until the
+    # threshold is already fixed - see ml/evaluation/evaluate.sweep_iso_threshold.
+    fit_df, val_df = train_test_split(
+        train_df, test_size=0.15, random_state=RANDOM_STATE, stratify=train_df[LABEL_COLUMN]
+    )
+    logger.info("Train further split: fit=%d rows, validation=%d rows", len(fit_df), len(val_df))
+
     # ---- Fit scaler on ALL training features (no label leakage) ----
     scaler = StandardScaler()
     X_train_all = scaler.fit_transform(train_df[feature_columns]).astype(np.float32)
+    X_fit_only = scaler.transform(fit_df[feature_columns]).astype(np.float32)
+    X_val = scaler.transform(val_df[feature_columns]).astype(np.float32)
+    y_val_binary = (val_df[LABEL_COLUMN].to_numpy() != BENIGN_LABEL).astype(int)
 
     is_benign_train = (train_df[LABEL_COLUMN] == BENIGN_LABEL).to_numpy()
+    is_benign_fit_only = (fit_df[LABEL_COLUMN] == BENIGN_LABEL).to_numpy()
     y_train_labels = train_df[LABEL_COLUMN].to_numpy()
     train_label_counts = train_df[LABEL_COLUMN].value_counts()
     test_label_counts = test_df[LABEL_COLUMN].value_counts()
     n_train, n_test = len(train_df), len(test_df)
-    del train_df
+    del train_df, fit_df, val_df
     gc.collect()
 
-    # ---- Stage 1: IsolationForest on benign-only training traffic ----
-    logger.info("Training IsolationForest on %d benign rows", is_benign_train.sum())
+    # ---- Threshold search: fit a scout IsolationForest on the fit-only
+    # rows, sweep its decision_function against the validation split, and
+    # pick the threshold that maximizes F1 there. ----
+    logger.info("Fitting scout IsolationForest on %d fit-only benign rows for threshold search",
+                is_benign_fit_only.sum())
+    scout_iso = IsolationForest(
+        n_estimators=200, contamination="auto", random_state=RANDOM_STATE, n_jobs=-1,
+    )
+    scout_iso.fit(X_fit_only[is_benign_fit_only])
+    threshold_analysis = sweep_iso_threshold(scout_iso, X_val, y_val_binary, results_dir)
+    chosen_threshold = threshold_analysis["chosen_threshold"]
+    logger.info("Chosen IsolationForest threshold: %.4f", chosen_threshold)
+    del scout_iso, X_fit_only, X_val
+    gc.collect()
+
+    # ---- Stage 1 (final): IsolationForest on ALL benign training traffic ----
+    # Same hyperparameters as the scout, refit on fit+validation combined
+    # (i.e. the full train split) so the shipped model uses every available
+    # benign row - the validation split's only special treatment was
+    # picking chosen_threshold above, not being excluded from the final fit.
+    logger.info("Training final IsolationForest on %d benign rows", is_benign_train.sum())
     iso_forest = IsolationForest(
         n_estimators=200,
         contamination="auto",
@@ -119,6 +154,7 @@ def train(data_dir: Path, output_dir: Path, results_dir: Path, sample_frac: floa
         "feature_columns": feature_columns,
         "scaler": scaler,
         "iso_forest": iso_forest,
+        "iso_threshold": chosen_threshold,
         "rf_clf": rf_clf,
         "attack_classes": attack_classes,
         "label_col": LABEL_COLUMN,
@@ -131,6 +167,7 @@ def train(data_dir: Path, output_dir: Path, results_dir: Path, sample_frac: floa
             "n_features": len(feature_columns),
             "source_files": [p.name for p in csv_paths],
             "random_state": RANDOM_STATE,
+            "iso_threshold": chosen_threshold,
             "label_distribution_full": train_label_counts.add(
                 test_label_counts, fill_value=0
             ).astype(int).to_dict(),
@@ -143,11 +180,13 @@ def train(data_dir: Path, output_dir: Path, results_dir: Path, sample_frac: floa
         pickle.dump(artifacts, f)
     logger.info("Saved artifact to %s", artifact_path)
 
-    # ---- Evaluation on held-out test set (never seen during fit) ----
+    # ---- Evaluation on held-out test set (never seen during fit or during
+    # threshold selection) - scored exactly once, with the tuned threshold ----
     X_test = scaler.transform(test_df[feature_columns]).astype(np.float32)
     y_test = test_df[LABEL_COLUMN].to_numpy()
     del test_df
     gc.collect()
+
     metrics = evaluate_pipeline(
         iso_forest=iso_forest,
         rf_clf=rf_clf,
@@ -155,7 +194,27 @@ def train(data_dir: Path, output_dir: Path, results_dir: Path, sample_frac: floa
         y_test=y_test,
         benign_label=BENIGN_LABEL,
         results_dir=results_dir,
+        iso_threshold=chosen_threshold,
     )
+
+    # Also report what sklearn's own contamination="auto" .predict() cutoff
+    # would have scored on this exact same test set, so the improvement (or
+    # lack of one) from tuning the threshold is an honest side-by-side
+    # rather than a claim without a baseline.
+    y_test_binary = (y_test != BENIGN_LABEL).astype(int)
+    auto_pred_binary = (iso_forest.predict(X_test) == -1).astype(int)
+    baseline_binary_metrics = {
+        "precision": float(precision_score(y_test_binary, auto_pred_binary, zero_division=0)),
+        "recall": float(recall_score(y_test_binary, auto_pred_binary, zero_division=0)),
+        "f1": float(f1_score(y_test_binary, auto_pred_binary, zero_division=0)),
+        "threshold_used": None,
+        "note": "sklearn contamination='auto' .predict() cutoff, same fitted forest, same test set",
+    }
+    logger.info("Baseline (contamination='auto') on test set: precision=%.4f recall=%.4f f1=%.4f",
+                baseline_binary_metrics["precision"], baseline_binary_metrics["recall"], baseline_binary_metrics["f1"])
+
+    metrics["isolation_forest_binary_detection_baseline_auto"] = baseline_binary_metrics
+    metrics["threshold_analysis"] = threshold_analysis
     metrics["artifact_path"] = str(artifact_path)
     metrics["metadata"] = artifacts["metadata"]
 

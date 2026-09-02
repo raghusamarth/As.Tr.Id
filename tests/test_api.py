@@ -10,11 +10,23 @@ from fastapi.testclient import TestClient
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 
+import backend.db as db
 import backend.main as main
 from backend.service import DetectionService
 from ml.inference.detector import Detector
 
 FEATURE_COLUMNS = ["Destination Port", "Flow Duration", "Total Fwd Packets"]
+
+
+@pytest.fixture(autouse=True)
+def _isolated_db(tmp_path):
+    """Every test gets its own throwaway SQLite file - never the real
+    astrid.db - so scan/incident persistence tests don't leak into each
+    other or into a developer's local database."""
+    db.init_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    yield
+    db.engine = None
+    db.SessionLocal = None
 
 
 def _make_toy_detector() -> Detector:
@@ -55,7 +67,13 @@ def client_without_model():
 def test_health_reports_model_loaded(client_with_model):
     resp = client_with_model.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "model_loaded": True}
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["model_loaded"] is True
+    # Real checks, not hardcoded: the isolated test DB is always connectable,
+    # and no Ollama instance runs in the test environment.
+    assert body["database_connected"] is True
+    assert body["ai_assistant_available"] is False
 
 
 def test_health_reports_model_not_loaded(client_without_model):
@@ -139,6 +157,72 @@ def test_scan_returns_one_result_per_row_and_a_summary(client_with_model):
     assert body["summary"]["total_events"] == 5
     assert body["summary"]["anomaly_count"] >= 1
     assert body["truncated"] is False
+    assert isinstance(body["scan_id"], int)
+
+
+def test_scan_rejects_upload_over_size_limit(client_with_model, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "MAX_UPLOAD_BYTES", 100)  # tiny limit for the test
+    rows = [{c: 0.0 for c in FEATURE_COLUMNS} for _ in range(50)]
+    csv_bytes = _csv_bytes(rows)
+    assert len(csv_bytes) > 100
+    resp = client_with_model.post(
+        "/api/v1/scan",
+        files={"file": ("sample.csv", csv_bytes, "text/csv")},
+    )
+    assert resp.status_code == 413
+
+
+def test_scan_persists_and_is_retrievable(client_with_model):
+    rows = [{c: 0.0 for c in FEATURE_COLUMNS} for _ in range(2)] + \
+           [{c: 8.0 for c in FEATURE_COLUMNS} for _ in range(3)]
+    csv_bytes = _csv_bytes(rows)
+    scan_resp = client_with_model.post(
+        "/api/v1/scan", files={"file": ("sample.csv", csv_bytes, "text/csv")},
+    )
+    scan_id = scan_resp.json()["scan_id"]
+
+    # It shows up in the recent-scans list...
+    list_resp = client_with_model.get("/api/v1/scans")
+    assert list_resp.status_code == 200
+    ids = [s["id"] for s in list_resp.json()]
+    assert scan_id in ids
+
+    # ...and its full detail (including every row) is fetchable by id, so a
+    # scan survives a browser refresh instead of vanishing.
+    detail_resp = client_with_model.get(f"/api/v1/scans/{scan_id}")
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()
+    assert detail["total_events"] == 5
+    assert len(detail["rows"]) == 5
+
+    # Every anomalous row became an alert...
+    alerts_resp = client_with_model.get(f"/api/v1/alerts?scan_id={scan_id}")
+    assert alerts_resp.status_code == 200
+    alerts = alerts_resp.json()
+    assert len(alerts) == detail["anomaly_count"]
+
+    # ...and those alerts were grouped into at least one incident.
+    incidents_resp = client_with_model.get(f"/api/v1/incidents?scan_id={scan_id}")
+    assert incidents_resp.status_code == 200
+    incidents = incidents_resp.json()
+    assert len(incidents) >= 1
+    assert sum(i["alert_count"] for i in incidents) == len(alerts)
+
+    incident_id = incidents[0]["id"]
+    incident_detail = client_with_model.get(f"/api/v1/incidents/{incident_id}")
+    assert incident_detail.status_code == 200
+    assert len(incident_detail.json()["alerts"]) == incidents[0]["alert_count"]
+
+
+def test_get_scan_404s_for_unknown_id(client_with_model):
+    resp = client_with_model.get("/api/v1/scans/999999")
+    assert resp.status_code == 404
+
+
+def test_get_incident_404s_for_unknown_id(client_with_model):
+    resp = client_with_model.get("/api/v1/incidents/999999")
+    assert resp.status_code == 404
 
 
 def test_scan_truncates_when_over_max_rows(client_with_model):
@@ -180,6 +264,7 @@ def test_model_metrics_404s_when_results_missing(client_with_model, tmp_path, mo
 
 def test_model_metrics_reads_real_metrics_json(client_with_model, tmp_path, monkeypatch):
     import json
+
     import config
     metrics = {
         "n_test_rows": 100,
@@ -195,6 +280,38 @@ def test_model_metrics_reads_real_metrics_json(client_with_model, tmp_path, monk
     assert body["end_to_end_accuracy"] == 0.9
     assert body["isolation_forest_binary_f1"] == 0.55
     assert body["random_forest_macro_f1"] == 0.9
+
+
+def test_error_analysis_404s_when_results_missing(client_with_model, tmp_path, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "no_such_dir")
+    resp = client_with_model.get("/api/v1/model/error-analysis")
+    assert resp.status_code == 404
+
+
+def test_error_analysis_reads_real_files(client_with_model, tmp_path, monkeypatch):
+    import json
+
+    import config
+    error_analysis = {
+        "worst_recall_attack_classes": [{"class": "Infiltration", "recall": 0.1, "support": 7}],
+        "most_confused_pairs": [{"true_label": "DDoS", "predicted_label": "PortScan", "count": 3}],
+        "benign_false_positive_rate": 0.02,
+        "n_benign_test_rows": 1000,
+        "n_benign_incorrectly_flagged": 20,
+    }
+    (tmp_path / "error_analysis.json").write_text(json.dumps(error_analysis))
+    (tmp_path / "per_class_metrics.csv").write_text(
+        "class,precision,recall,f1,support\nBENIGN,0.99,0.98,0.985,900\nDDoS,0.9,0.5,0.64,100\n"
+    )
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path)
+    resp = client_with_model.get("/api/v1/model/error-analysis")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["worst_recall_attack_classes"][0]["class"] == "Infiltration"
+    assert body["most_confused_pairs"][0]["count"] == 3
+    assert len(body["per_class"]) == 2
+    assert body["per_class"][1]["class"] == "DDoS"
 
 
 def test_soc_summary_reports_llm_unavailable_gracefully(client_with_model, monkeypatch):

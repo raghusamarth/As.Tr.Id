@@ -40,26 +40,52 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 });
 
+// ---------------- system health pills (real checks, never hardcoded) ----------------
+
+function setHealthPill(id, up, label) {
+  const el = $(id);
+  el.classList.toggle("up", up === true);
+  el.classList.toggle("down", up === false);
+  const status = document.createElement("span");
+  status.className = "hp-status";
+  status.textContent = label;
+  const existing = el.querySelector(".hp-status");
+  if (existing) existing.remove();
+  el.appendChild(status);
+}
+
 // ---------------- boot: health + model info + metrics ----------------
+
+let latestMetrics = null;
 
 async function boot() {
   const dot = $("#statusDot");
   const text = $("#statusText");
+  let health;
   try {
-    const health = await fetch(`${API}/health`).then((r) => r.json());
+    health = await fetch(`${API}/health`).then((r) => r.json());
+    setHealthPill("#healthApi", true, "up");
     if (health.model_loaded) {
       dot.classList.add("online");
       text.textContent = "Model online";
       $("#cardModelStatus").textContent = "Online";
+      setHealthPill("#healthModel", true, "loaded");
     } else {
       dot.classList.add("offline");
       text.textContent = "Model not loaded";
       $("#cardModelStatus").textContent = "Not loaded";
+      setHealthPill("#healthModel", false, "not loaded");
     }
+    setHealthPill("#healthDb", health.database_connected, health.database_connected ? "connected" : "unavailable");
+    setHealthPill("#healthAi", health.ai_assistant_available, health.ai_assistant_available ? "available" : "offline");
   } catch (e) {
     dot.classList.add("offline");
     text.textContent = "Backend unreachable";
     $("#cardModelStatus").textContent = "Unreachable";
+    setHealthPill("#healthApi", false, "unreachable");
+    setHealthPill("#healthModel", false, "—");
+    setHealthPill("#healthDb", false, "—");
+    setHealthPill("#healthAi", false, "—");
     return;
   }
 
@@ -73,15 +99,23 @@ async function boot() {
     const res = await fetch(`${API}/api/v1/model/metrics`);
     if (res.ok) {
       const m = await res.json();
+      latestMetrics = m;
       $("#cardAccuracy").textContent = fmtPct(m.end_to_end_accuracy);
       $("#cardGateF1").textContent = m.isolation_forest_binary_f1 != null ? m.isolation_forest_binary_f1.toFixed(3) : "—";
       $("#cardClfF1").textContent = m.random_forest_macro_f1 != null ? m.random_forest_macro_f1.toFixed(3) : "—";
+      if (m.isolation_forest_binary_f1_baseline_auto != null) {
+        const delta = m.isolation_forest_binary_f1 - m.isolation_forest_binary_f1_baseline_auto;
+        $("#cardGateF1Sub").textContent = `${delta >= 0 ? "+" : ""}${delta.toFixed(3)} vs auto`;
+      }
     } else {
       $("#cardAccuracy").textContent = "n/a";
       $("#cardGateF1").textContent = "n/a";
       $("#cardClfF1").textContent = "n/a";
     }
   } catch (e) { /* results/metrics.json not present - fine, cards say n/a */ }
+
+  loadRecentScans();
+  loadObservatory();
 }
 
 // ---------------- single flow tester ----------------
@@ -133,6 +167,13 @@ $("#runDetect").addEventListener("click", async () => {
       line.className = "result-line";
       line.innerHTML = `<span class="k">${k}</span><span class="v">${v}</span>`;
       box.appendChild(line);
+    }
+    if (data.top_features && data.top_features.length) {
+      const explain = document.createElement("div");
+      explain.className = "explain-line";
+      explain.innerHTML = "<b>Why flagged</b> — largest deviations from benign-training distribution: " +
+        data.top_features.map((f) => `<span class="explain-chip">${f.feature}: z=${f.z_score}</span>`).join("");
+      box.appendChild(explain);
     }
   } catch (e) {
     box.hidden = false;
@@ -187,6 +228,190 @@ function renderFlaggedList(incidents) {
   });
 }
 
+const MITRE_LABEL = "Potential mapping"; // never asserted as ground truth - see backend/mitre.py
+
+function renderIncidents(incidents) {
+  const container = $("#incidentsList");
+  if (!incidents || !incidents.length) {
+    container.innerHTML = '<div class="flagged-empty">No incidents for this scan.</div>';
+    return;
+  }
+  container.innerHTML = "";
+  incidents.forEach((inc) => {
+    const card = document.createElement("div");
+    card.className = "incident-card";
+    const mitre = inc.mitre_technique
+      ? `<span class="mitre-badge" title="${MITRE_LABEL}: ${inc.mitre_reason || ""}">${MITRE_LABEL}: ${inc.mitre_technique} · ${inc.mitre_tactic}</span>`
+      : "";
+    card.innerHTML = `
+      <div class="incident-top">
+        <span class="sev-tag ${inc.severity}">${inc.severity}</span>
+        <span class="incident-title">${inc.title}</span>
+        <span class="incident-count">#${inc.id}</span>
+        ${mitre}
+      </div>
+      ${inc.mitre_reason ? `<div class="mitre-reason">${inc.mitre_reason}</div>` : ""}
+    `;
+    container.appendChild(card);
+  });
+}
+
+async function loadIncidentsForScan(scanId) {
+  try {
+    const res = await fetch(`${API}/api/v1/incidents?scan_id=${scanId}`);
+    if (!res.ok) return renderIncidents([]);
+    renderIncidents(await res.json());
+  } catch (e) {
+    renderIncidents([]);
+  }
+}
+
+// ---------------- recent scans (persisted) ----------------
+
+function fmtWhen(iso) {
+  try {
+    return new Date(iso + (iso.endsWith("Z") ? "" : "Z")).toLocaleString();
+  } catch (e) {
+    return iso;
+  }
+}
+
+async function loadRecentScans() {
+  const container = $("#recentScansList");
+  try {
+    const res = await fetch(`${API}/api/v1/scans`);
+    if (!res.ok) return;
+    const scans = await res.json();
+    if (!scans.length) {
+      container.innerHTML = '<div class="flagged-empty">No scans yet — run one above.</div>';
+      return;
+    }
+    container.innerHTML = "";
+    scans.forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "scan-item";
+      btn.innerHTML = `
+        <span class="scan-file">${s.filename || "upload.csv"}</span>
+        <span class="scan-stat">${s.total_events} events</span>
+        <span class="scan-stat">${s.anomaly_count} anomalies</span>
+        <span class="scan-stat">${s.incident_count} incident${s.incident_count === 1 ? "" : "s"}</span>
+        <span class="scan-when">${fmtWhen(s.created_at)}</span>
+      `;
+      btn.addEventListener("click", () => loadHistoricalScan(s.id));
+      container.appendChild(btn);
+    });
+  } catch (e) { /* backend unreachable - leave empty state */ }
+}
+
+async function loadHistoricalScan(scanId) {
+  try {
+    const [detailRes, incidentsRes] = await Promise.all([
+      fetch(`${API}/api/v1/scans/${scanId}`),
+      fetch(`${API}/api/v1/incidents?scan_id=${scanId}`),
+    ]);
+    if (!detailRes.ok) throw new Error("Scan not found");
+    const detail = await detailRes.json();
+    const incidents = incidentsRes.ok ? await incidentsRes.json() : [];
+
+    $("#scanProgress").hidden = false;
+    $("#viewingNote").hidden = false;
+    $("#viewingNote").textContent =
+      `Viewing scan #${detail.id} (${detail.filename || "upload"}) from ${fmtWhen(detail.created_at)} — historical, not re-running detection.`;
+
+    $("#eventTableBody").innerHTML = "";
+    detail.rows.forEach(addEventRow);
+    $("#kpiTotal").textContent = detail.total_events;
+    $("#kpiAnomalies").textContent = detail.anomaly_count;
+    $("#kpiRate").textContent = fmtPct(detail.anomaly_rate);
+    renderBars($("#attackBars"), detail.attack_counts, false);
+    renderBars($("#severityBars"), detail.severity_counts, true);
+
+    lastSummary = {
+      total_events: detail.total_events, anomaly_count: detail.anomaly_count,
+      anomaly_rate: detail.anomaly_rate, attack_counts: detail.attack_counts, severity_counts: detail.severity_counts,
+    };
+    lastFlaggedIncidents = pickFlaggedIncidents(detail.rows);
+    renderFlaggedList(lastFlaggedIncidents);
+    renderIncidents(incidents);
+    $("#askSoc").disabled = false;
+    $("#scanProgress").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) {
+    alert("Could not load scan: " + e.message);
+  }
+}
+
+// ---------------- model observatory ----------------
+
+async function loadObservatory() {
+  const container = $("#observatoryContent");
+  try {
+    const res = await fetch(`${API}/api/v1/model/error-analysis`);
+    if (!res.ok) return; // leave the "run training first" placeholder
+    const data = await res.json();
+
+    const m = latestMetrics;
+    const thresholdHtml = (m && m.isolation_forest_binary_f1_baseline_auto != null) ? `
+      <div class="threshold-compare">
+        <div class="threshold-col">
+          <div class="tc-label">sklearn contamination="auto"</div>
+          <div class="tc-metrics">
+            <span><b>F1</b>${m.isolation_forest_binary_f1_baseline_auto.toFixed(3)}</span>
+            <span><b>Recall</b>${m.isolation_forest_binary_recall_baseline_auto.toFixed(3)}</span>
+          </div>
+        </div>
+        <div class="threshold-col tuned">
+          <div class="tc-label">Tuned threshold (validation-selected)</div>
+          <div class="tc-metrics">
+            <span><b>F1</b>${m.isolation_forest_binary_f1.toFixed(3)}</span>
+            <span><b>Recall</b>${m.isolation_forest_binary_recall.toFixed(3)}</span>
+          </div>
+        </div>
+      </div>
+    ` : "";
+
+    const worstSet = new Set((data.worst_recall_attack_classes || []).map((c) => c.class));
+    const perClassRows = (data.per_class || [])
+      .slice()
+      .sort((a, b) => a.recall - b.recall)
+      .map((c) => `
+        <tr class="${worstSet.has(c.class) ? "worst-row" : ""}">
+          <td>${c.class}</td>
+          <td>${(c.recall * 100).toFixed(1)}%</td>
+          <td>${(c.precision * 100).toFixed(1)}%</td>
+          <td>${c.f1.toFixed(3)}</td>
+          <td>${c.support}</td>
+        </tr>
+      `).join("");
+
+    const confusedHtml = (data.most_confused_pairs || []).slice(0, 8).map((p) => `
+      <div class="confused-item">
+        <span>${p.true_label}</span><span class="arrow">→ predicted →</span><span>${p.predicted_label}</span>
+        <span class="count">${p.count}</span>
+      </div>
+    `).join("") || '<div class="flagged-empty">No confusions recorded.</div>';
+
+    container.innerHTML = `
+      ${thresholdHtml}
+      <div class="observatory-grid">
+        <div>
+          <h3>Per-class recall (end-to-end pipeline)</h3>
+          <table class="metrics-table">
+            <thead><tr><th>Class</th><th>Recall</th><th>Precision</th><th>F1</th><th>Support</th></tr></thead>
+            <tbody>${perClassRows}</tbody>
+          </table>
+          <p class="fpr-line">Benign false-positive rate: <b>${(data.benign_false_positive_rate * 100).toFixed(1)}%</b>
+            (${data.n_benign_incorrectly_flagged} of ${data.n_benign_test_rows} benign test rows)</p>
+        </div>
+        <div>
+          <h3>Most confused label pairs</h3>
+          <div class="confused-list">${confusedHtml}</div>
+        </div>
+      </div>
+    `;
+  } catch (e) { /* leave placeholder */ }
+}
+
 function renderBars(container, counts, sevMode) {
   container.innerHTML = "";
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
@@ -208,6 +433,13 @@ function renderBars(container, counts, sevMode) {
   }
 }
 
+function whyCellContent(row) {
+  if (!row.is_anomaly || !row.top_features || !row.top_features.length) return "—";
+  const top = row.top_features[0];
+  const title = row.top_features.map((f) => `${f.feature}: z=${f.z_score}`).join("\n");
+  return `<span title="${title.replace(/"/g, "&quot;")}">${top.feature} (z=${top.z_score})</span>`;
+}
+
 function addEventRow(row) {
   const tbody = $("#eventTableBody");
   const tr = document.createElement("tr");
@@ -219,6 +451,7 @@ function addEventRow(row) {
     <td><span class="sev-tag ${row.severity}">${row.severity}</span></td>
     <td>${row.confidence != null ? (row.confidence * 100).toFixed(0) + "%" : "—"}</td>
     <td>${row.anomaly_score.toFixed(3)}</td>
+    <td>${whyCellContent(row)}</td>
   `;
   tbody.prepend(tr);
   // Cap the DOM table so a large scan doesn't bloat the page.
@@ -277,9 +510,11 @@ $("#scanForm").addEventListener("submit", async (e) => {
   btn.disabled = true;
   btn.textContent = "Scanning…";
   $("#scanProgress").hidden = false;
+  $("#viewingNote").hidden = true;
   $("#askSoc").disabled = true;
   $("#socReport").hidden = true;
   $("#flaggedList").innerHTML = '<div class="flagged-empty">Scanning…</div>';
+  $("#incidentsList").innerHTML = '<div class="flagged-empty">Scanning…</div>';
 
   try {
     const form = new FormData();
@@ -297,6 +532,10 @@ $("#scanForm").addEventListener("submit", async (e) => {
     renderFlaggedList(lastFlaggedIncidents);
     await replayRows(data.rows, data.summary);
     $("#askSoc").disabled = false;
+    if (data.scan_id != null) {
+      loadIncidentsForScan(data.scan_id);
+      loadRecentScans();
+    }
   } catch (e) {
     $("#kpiTotal").textContent = "—";
     alert("Scan failed: " + e.message);

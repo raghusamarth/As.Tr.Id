@@ -11,8 +11,7 @@ import pytest
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 
-from ml.inference.detector import Detector, DetectionResult, load_model
-
+from ml.inference.detector import DetectionResult, Detector, load_model
 
 FEATURE_COLUMNS = ["Destination Port", "Flow Duration", "Total Fwd Packets"]
 
@@ -88,3 +87,47 @@ def test_model_info_includes_metadata():
     assert info["n_features"] == len(FEATURE_COLUMNS)
     assert info["attack_classes"] == ["DDoS", "PortScan"]
     assert info["note"] == "synthetic test model"
+
+
+def test_anomalous_result_includes_top_features_explanation():
+    detector = _make_toy_detector()
+    flow = {c: 8.0 for c in FEATURE_COLUMNS}
+    result = detector.predict(flow)
+    assert result.is_anomaly is True
+    assert 1 <= len(result.top_features) <= 3
+    assert all({"feature", "z_score"} <= set(f.keys()) for f in result.top_features)
+    assert all(f["feature"] in FEATURE_COLUMNS for f in result.top_features)
+
+
+def test_benign_result_has_no_top_features():
+    detector = _make_toy_detector()
+    flow = {c: 0.0 for c in FEATURE_COLUMNS}
+    result = detector.predict(flow)
+    assert result.is_anomaly is False
+    assert result.top_features == []
+
+
+def test_iso_threshold_from_artifact_is_used_for_the_anomaly_decision():
+    # The rule is is_anomaly = decision_function(X) < iso_threshold (lower
+    # score = more abnormal), so a threshold far below every possible score
+    # means nothing is ever flagged, and one far above every possible score
+    # means everything is - proving the stored threshold, not .predict(),
+    # is what actually drives the decision.
+    detector = _make_toy_detector()
+    detector.iso_threshold = -999.0
+    flow = {c: 8.0 for c in FEATURE_COLUMNS}  # attack-like input
+    result = detector.predict(flow)
+    assert result.is_anomaly is False
+
+    detector.iso_threshold = 999.0
+    flow = {c: 0.0 for c in FEATURE_COLUMNS}  # benign-like input
+    result = detector.predict(flow)
+    assert result.is_anomaly is True
+
+
+def test_detector_falls_back_to_predict_when_no_threshold_stored():
+    detector = _make_toy_detector()
+    assert detector.iso_threshold is None  # older-artifact shape
+    flow = {c: 8.0 for c in FEATURE_COLUMNS}
+    result = detector.predict(flow)
+    assert result.is_anomaly is True  # still works via iso_forest.predict()

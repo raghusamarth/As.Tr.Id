@@ -20,12 +20,16 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 
+TOP_K_EXPLAIN = 3
+
+
 @dataclass
 class DetectionResult:
     is_anomaly: bool
     attack_type: str
     confidence: float | None
     anomaly_score: float
+    top_features: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -33,11 +37,20 @@ class DetectionResult:
             "attack_type": self.attack_type,
             "confidence": self.confidence,
             "anomaly_score": self.anomaly_score,
+            "top_features": self.top_features,
         }
 
 
 def load_model(model_path: str | Path) -> dict:
-    """Load the pickled artifact dict produced by ml.training.train."""
+    """Load the pickled artifact dict produced by ml.training.train.
+
+    Security note: pickle.load() executes arbitrary code for a maliciously
+    crafted file. That's an accepted risk here, not an oversight - MODEL_PATH
+    is an operator-set config value (see config.py / .env.example) pointing
+    at a locally-trained artifact, never a path derived from a request. No
+    endpoint in backend/main.py lets a client upload or replace this file -
+    /api/v1/scan only ever reads CSV rows with pandas, never a pickle.
+    """
     model_path = Path(model_path)
     if not model_path.exists():
         raise FileNotFoundError(
@@ -68,6 +81,7 @@ class Detector:
     attack_classes: list[str] = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
     model_path: str | None = None
+    iso_threshold: float | None = None
 
     @classmethod
     def from_path(cls, model_path: str | Path) -> "Detector":
@@ -81,6 +95,7 @@ class Detector:
             attack_classes=artifacts.get("attack_classes", []),
             metadata=artifacts.get("metadata", {}),
             model_path=str(model_path),
+            iso_threshold=artifacts.get("iso_threshold"),
         )
 
     def model_info(self) -> dict:
@@ -89,8 +104,36 @@ class Detector:
             "n_features": len(self.feature_columns),
             "attack_classes": self.attack_classes,
             "benign_label": self.benign_label,
+            "iso_threshold": self.iso_threshold,
             **self.metadata,
         }
+
+    def _explain_row(self, x_row: np.ndarray) -> list[dict[str, Any]]:
+        """
+        Per-event explanation for one already-scaled row: the TOP_K_EXPLAIN
+        feature columns with the largest |z-score|.
+
+        This is defensible specifically because StandardScaler's output IS a
+        z-score: X_scaled = (x - benign_train_mean) / benign_train_std. So the
+        largest-magnitude values in a scaled row are, by construction, this
+        specific flow's biggest deviations from normal training traffic - a
+        genuine per-event explanation, not global feature importance applied
+        to every row alike.
+
+        What this does NOT explain: which features drove the RandomForest
+        classifier's attack-type call, or feature interactions - only why the
+        IsolationForest gate flagged the row as abnormal in the first place.
+        A tool like SHAP could cover the classifier side too, but was left out
+        here: computing SHAP values for a 300-tree RandomForest on every row
+        of a 5,000-row scan is materially slower and adds a dependency for a
+        portfolio-scale project - documented as a deliberate scope cut, not
+        an oversight.
+        """
+        idx = np.argsort(-np.abs(x_row))[:TOP_K_EXPLAIN]
+        return [
+            {"feature": self.feature_columns[i], "z_score": round(float(x_row[i]), 3)}
+            for i in idx
+        ]
 
     def preprocess(self, df: pd.DataFrame) -> np.ndarray:
         """
@@ -137,12 +180,21 @@ class Detector:
         dominates once you're calling it hundreds of times.
         """
         n = X.shape[0]
-        iso_pred = self.iso_forest.predict(X)  # 1 = normal, -1 = anomaly, shape (n,)
-        anomaly_scores = self.iso_forest.decision_function(X)  # shape (n,)
-        is_anomaly = iso_pred == -1
+        anomaly_scores = self.iso_forest.decision_function(X)  # shape (n,), higher = more normal
+
+        if self.iso_threshold is not None:
+            # Tuned cutoff from ml.evaluation.evaluate.sweep_iso_threshold,
+            # selected on a validation split - see results/threshold_analysis.csv.
+            is_anomaly = anomaly_scores < self.iso_threshold
+        else:
+            # Older artifact with no tuned threshold: fall back to
+            # IsolationForest's own contamination-derived .predict() cutoff.
+            iso_pred = self.iso_forest.predict(X)  # 1 = normal, -1 = anomaly
+            is_anomaly = iso_pred == -1
 
         attack_types = np.full(n, self.benign_label, dtype=object)
         confidences: list[float | None] = [None] * n
+        top_features: list[list[dict[str, Any]]] = [[] for _ in range(n)]
 
         anomaly_idx = np.where(is_anomaly)[0]
         if len(anomaly_idx) > 0:
@@ -157,6 +209,8 @@ class Detector:
                 preds = self.rf_clf.predict(X_anom)
                 for j, row_i in enumerate(anomaly_idx):
                     attack_types[row_i] = str(preds[j])
+            for row_i in anomaly_idx:
+                top_features[row_i] = self._explain_row(X[row_i])
 
         return [
             DetectionResult(
@@ -164,6 +218,7 @@ class Detector:
                 attack_type=str(attack_types[i]),
                 confidence=confidences[i],
                 anomaly_score=float(anomaly_scores[i]),
+                top_features=top_features[i],
             )
             for i in range(n)
         ]

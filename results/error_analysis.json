@@ -1,0 +1,84 @@
+{
+  "worst_recall_attack_classes": [
+    {
+      "class": "FTP-Patator",
+      "recall": 0.0,
+      "support": 1186
+    },
+    {
+      "class": "SSH-Patator",
+      "recall": 0.0,
+      "support": 644
+    },
+    {
+      "class": "Web Attack - Sql Injection",
+      "recall": 0.0,
+      "support": 4
+    },
+    {
+      "class": "PortScan",
+      "recall": 0.0027564915375709797,
+      "support": 18139
+    },
+    {
+      "class": "Web Attack - XSS",
+      "recall": 0.007692307692307693,
+      "support": 130
+    }
+  ],
+  "most_confused_pairs": [
+    {
+      "true_label": "PortScan",
+      "predicted_label": "BENIGN",
+      "count": 18089
+    },
+    {
+      "true_label": "DDoS",
+      "predicted_label": "BENIGN",
+      "count": 10310
+    },
+    {
+      "true_label": "BENIGN",
+      "predicted_label": "Infiltration",
+      "count": 10189
+    },
+    {
+      "true_label": "BENIGN",
+      "predicted_label": "DoS GoldenEye",
+      "count": 6228
+    },
+    {
+      "true_label": "DoS Hulk",
+      "predicted_label": "BENIGN",
+      "count": 4596
+    },
+    {
+      "true_label": "BENIGN",
+      "predicted_label": "DoS Hulk",
+      "count": 4048
+    },
+    {
+      "true_label": "BENIGN",
+      "predicted_label": "DDoS",
+      "count": 3590
+    },
+    {
+      "true_label": "BENIGN",
+      "predicted_label": "SSH-Patator",
+      "count": 2814
+    },
+    {
+      "true_label": "BENIGN",
+      "predicted_label": "DoS slowloris",
+      "count": 2712
+    },
+    {
+      "true_label": "BENIGN",
+      "predicted_label": "Bot",
+      "count": 2502
+    }
+  ],
+  "benign_false_positive_rate": 0.08487372451749423,
+  "n_benign_test_rows": 414451,
+  "n_benign_incorrectly_flagged": 35176
+}

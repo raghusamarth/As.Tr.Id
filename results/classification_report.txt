@@ -1,25 +1,25 @@
 === End-to-end pipeline (IsolationForest -> RandomForest) ===
                             precision    recall  f1-score   support
 
-                    BENIGN       0.90      0.92      0.91    414451
+                    BENIGN       0.91      0.92      0.91    414451
                        Bot       0.00      0.02      0.01       390
-                      DDoS       0.77      0.45      0.57     25603
-             DoS GoldenEye       0.12      0.38      0.19      2056
-                  DoS Hulk       0.88      0.84      0.86     34569
-          DoS Slowhttptest       0.42      0.79      0.55      1046
-             DoS slowloris       0.19      0.57      0.28      1075
+                      DDoS       0.81      0.60      0.69     25603
+             DoS GoldenEye       0.14      0.51      0.22      2056
+                  DoS Hulk       0.88      0.87      0.87     34569
+          DoS Slowhttptest       0.41      0.82      0.55      1046
+             DoS slowloris       0.19      0.58      0.28      1075
                FTP-Patator       0.00      0.00      0.00      1186
                 Heartbleed       0.03      1.00      0.05         2
               Infiltration       0.00      0.86      0.00         7
-                  PortScan       0.08      0.00      0.00     18139
+                  PortScan       0.12      0.00      0.01     18139
                SSH-Patator       0.00      0.00      0.00       644
-  Web Attack - Brute Force       0.03      0.05      0.03       294
+  Web Attack - Brute Force       0.02      0.05      0.03       294
 Web Attack - Sql Injection       0.00      0.00      0.00         4
           Web Attack - XSS       0.00      0.01      0.00       130
 
                   accuracy                           0.85    499596
-                 macro avg       0.23      0.39      0.23    499596
-              weighted avg       0.85      0.85      0.85    499596
+                 macro avg       0.23      0.41      0.24    499596
+              weighted avg       0.86      0.85      0.86    499596
 
 
 === RandomForest on true-attack rows only ===

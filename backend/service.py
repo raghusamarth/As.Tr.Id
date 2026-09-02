@@ -13,7 +13,7 @@ from collections import defaultdict
 
 import pandas as pd
 
-from ml.inference.detector import Detector, DetectionResult
+from ml.inference.detector import DetectionResult, Detector
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,14 @@ class DetectionService:
 
         results = self.detector.predict_df(df)
 
+        # Destination Port is the only real, always-present quasi-identifying
+        # column in this dataset (no Source/Destination IP - see
+        # backend/correlation.py) - captured per row so alerts can later be
+        # grouped by it.
+        dest_ports = None
+        if "Destination Port" in df.columns:
+            dest_ports = pd.to_numeric(df["Destination Port"], errors="coerce").reset_index(drop=True)
+
         rows = []
         attack_counts: dict[str, int] = defaultdict(int)
         severity_counts: dict[str, int] = defaultdict(int)
@@ -98,10 +106,16 @@ class DetectionService:
                 anomaly_count += 1
                 attack_counts[result.attack_type] += 1
                 severity_counts[severity] += 1
+            dport = None
+            if dest_ports is not None:
+                v = dest_ports.iloc[i]
+                if pd.notna(v):
+                    dport = int(v)
             rows.append({
                 "index": i,
                 **result.to_dict(),
                 "severity": severity,
+                "destination_port": dport,
             })
 
         total = len(results)

@@ -1,0 +1,17 @@
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+exclude = ["data", "ml/models", "results", ".venv"]
+
+[tool.ruff.lint]
+# A deliberately small, high-signal rule set: real bugs (F), import hygiene
+# (I, F401), and bare-except / mutable-default footguns (B) - not a full
+# style rewrite of an existing, already-consistent codebase.
+select = ["E9", "F", "B", "I"]
+ignore = [
+    "F401",  # a few intentional re-exports in backend/schemas.py, ml/__init__.py
+    "B008",  # FastAPI's Depends()/Query()/File() are meant to be called in argument defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F401", "F841"]

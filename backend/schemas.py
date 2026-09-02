@@ -6,9 +6,10 @@ future-phase work (see README "Recommended next phases").
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class FlowInput(BaseModel):
@@ -34,6 +35,10 @@ class DetectResponse(BaseModel):
     severity: str
     confidence: float | None
     anomaly_score: float
+    top_features: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Up to 3 feature/z-score pairs explaining an anomalous flow - empty for BENIGN.",
+    )
 
 
 class DetectBatchResponse(BaseModel):
@@ -56,6 +61,8 @@ class ModelInfoResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
+    database_connected: bool = False
+    ai_assistant_available: bool = False
 
 
 class ScanRowResult(BaseModel):
@@ -65,6 +72,8 @@ class ScanRowResult(BaseModel):
     severity: str
     confidence: float | None
     anomaly_score: float
+    destination_port: int | None = None
+    top_features: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ScanSummary(BaseModel):
@@ -81,6 +90,10 @@ class ScanResponse(BaseModel):
     truncated: bool = Field(
         default=False,
         description="True if the uploaded file had more rows than max_rows and was trimmed.",
+    )
+    scan_id: int | None = Field(
+        default=None,
+        description="Persisted Scan row id - fetch it again later via GET /api/v1/scans/{scan_id}.",
     )
 
 
@@ -122,3 +135,97 @@ class MetricsResponse(BaseModel):
     random_forest_macro_f1: float | None = None
     random_forest_accuracy: float | None = None
     n_test_rows: int | None = None
+    iso_threshold: float | None = None
+    isolation_forest_binary_f1_baseline_auto: float | None = None
+    isolation_forest_binary_recall_baseline_auto: float | None = None
+
+
+class PerClassMetric(BaseModel):
+    """One row of results/per_class_metrics.csv."""
+    class_name: str = Field(alias="class")
+    precision: float
+    recall: float
+    f1: float
+    support: int
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class ConfusedPair(BaseModel):
+    true_label: str
+    predicted_label: str
+    count: int
+
+
+class ErrorAnalysisResponse(BaseModel):
+    """Real content of results/error_analysis.json - 404s if training hasn't
+    produced it yet, same policy as /api/v1/model/metrics."""
+    worst_recall_attack_classes: list[dict[str, Any]]
+    most_confused_pairs: list[ConfusedPair]
+    benign_false_positive_rate: float
+    n_benign_test_rows: int
+    n_benign_incorrectly_flagged: int
+    per_class: list[PerClassMetric]
+
+
+class ScanListItem(BaseModel):
+    id: int
+    created_at: datetime
+    filename: str | None
+    total_events: int
+    anomaly_count: int
+    anomaly_rate: float
+    truncated: bool
+    incident_count: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ScanDetailResponse(BaseModel):
+    id: int
+    created_at: datetime
+    filename: str | None
+    total_events: int
+    anomaly_count: int
+    anomaly_rate: float
+    truncated: bool
+    attack_counts: dict[str, int]
+    severity_counts: dict[str, int]
+    rows: list[ScanRowResult]
+
+
+class IncidentListItem(BaseModel):
+    id: int
+    scan_id: int
+    created_at: datetime
+    title: str
+    attack_type: str
+    destination_port: int | None
+    severity: str
+    alert_count: int
+    confidence_max: float | None
+    anomaly_score_min: float | None
+    mitre_technique: str | None
+    mitre_tactic: str | None
+    mitre_reason: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AlertItem(BaseModel):
+    id: int
+    scan_id: int
+    detection_id: int
+    incident_id: int | None
+    created_at: datetime
+    attack_type: str
+    severity: str
+    confidence: float | None
+    anomaly_score: float
+    destination_port: int | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class IncidentDetailResponse(IncidentListItem):
+    alerts: list[AlertItem]

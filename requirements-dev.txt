@@ -1,0 +1,3 @@
+# Dev-only tooling - not needed to run the app, only to develop/lint it.
+-r requirements.txt
+ruff==0.14.4
